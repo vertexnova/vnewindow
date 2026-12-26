@@ -163,10 +163,8 @@ class WindowResizeExample final : public vne::xwin::examples::ExampleBase {
                           [this] { return isWindowedAgain(); }});
         // On Wayland only the user brings a minimized window back, so the steps after it would fail.
         const bool can_unminimize = caps.minimize && window_->getWindowAPI() != vne::xwin::WindowAPI::eWaylandWindow;
-        steps_.push_back({"minimize",
-                          can_unminimize,
-                          [this] { window_->minimize(); },
-                          [this] { return window_->isMinimized(); }});
+        steps_.push_back(
+            {"minimize", can_unminimize, [this] { window_->minimize(); }, [this] { return window_->isMinimized(); }});
         steps_.push_back({"restore from minimized",
                           can_unminimize,
                           [this] { window_->restore(); },
