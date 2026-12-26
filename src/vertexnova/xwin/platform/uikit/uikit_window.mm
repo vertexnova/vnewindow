@@ -12,8 +12,8 @@
 #include "uikit_window.h"
 
 #include "uikit_main_sync.h"
-#include "uikit_window_manager.h"
-#include "event_emitter.h"
+
+#include "common/window_controller.h"
 #include "platform/cocoa/cocoa_map_key.h"
 
 #import <UIKit/UIKit.h>
@@ -23,6 +23,12 @@ namespace {
 
 // Points-to-scroll-lines factor for continuous (trackpad) scrolling.
 constexpr double kContinuousScrollToLines = 0.1;
+
+#if defined(VNE_PLATFORM_VISIONOS)
+// visionOS has no screen to take a size from; the scene replaces this one.
+constexpr CGFloat kDefaultWidth = 1280.0;
+constexpr CGFloat kDefaultHeight = 720.0;
+#endif
 
 double discreteScrollUnit(const CGFloat v) {
     if (v == 0.0) {
@@ -99,19 +105,17 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
 // the fallback path.
 // ---------------------------------------------------------------------------
 @interface VneXWinUIView : UIView <UIGestureRecognizerDelegate> {
-    vne::xwin::UIKitWindow* xwin_;
     // Active indirect-pointer (mouse) button, so the matching release is emitted on lift.
     vne::events::MouseButton pointer_button_;
-    BOOL pointer_down_;
+    BOOL is_pointer_down_;
     UIPanGestureRecognizer* discrete_scroll_recognizer_;
     UIPanGestureRecognizer* continuous_scroll_recognizer_;
     id app_active_observer_;
-    id app_background_observer_;
-    id app_foreground_observer_;
-    id app_memory_observer_;
 }
-- (instancetype)initWithFrame:(CGRect)frame xwin:(vne::xwin::UIKitWindow*)xwin;
-- (void)clearXwin;
+/** Cleared before the C++ window goes away. */
+@property(nonatomic, assign) vne::xwin::UIKitNativeWindow* xwin;
+- (void)detachFromWindow;
+- (void)reportGeometry;
 - (void)activateInputRouting;
 - (void)notifyFocus:(BOOL)focused;
 - (void)emitScroll:(UIPanGestureRecognizer*)recognizer discrete:(BOOL)discrete;
@@ -136,12 +140,11 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     return [CAMetalLayer class];
 }
 
-- (instancetype)initWithFrame:(CGRect)frame xwin:(vne::xwin::UIKitWindow*)xwin {
+- (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        xwin_ = xwin;
         pointer_button_ = vne::events::MouseButton::eLeft;
-        pointer_down_ = NO;
+        is_pointer_down_ = NO;
         discrete_scroll_recognizer_ = nil;
         continuous_scroll_recognizer_ = nil;
         app_active_observer_ = nil;
@@ -191,24 +194,6 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
                                                  [weak_self activateInputRouting];
                                                }];
 
-        // Lifecycle is process-scoped, so it goes out once regardless of window count. The
-        // renderer needs eResume in particular: the drawable is invalid across a background.
-        const auto observe = ^(NSNotificationName name, vne::xwin::ApplicationLifecycle transition) {
-          return [center addObserverForName:name
-                                     object:nil
-                                      queue:NSOperationQueue.mainQueue
-                                 usingBlock:^(NSNotification* note) {
-                                   (void)note;
-                                   vne::xwin::EventEmitter::applicationLifecycle(transition);
-                                 }];
-        };
-        app_background_observer_ =
-            observe(UIApplicationDidEnterBackgroundNotification, vne::xwin::ApplicationLifecycle::ePause);
-        app_foreground_observer_ =
-            observe(UIApplicationWillEnterForegroundNotification, vne::xwin::ApplicationLifecycle::eResume);
-        app_memory_observer_ =
-            observe(UIApplicationDidReceiveMemoryWarningNotification, vne::xwin::ApplicationLifecycle::eLowMemory);
-
         if (@available(iOS 17.0, tvOS 17.0, visionOS 1.0, *)) {
             [self registerForTraitChanges:@[ UITraitDisplayScale.class ]
                               withHandler:^(__kindof id<UITraitEnvironment> traitEnvironment,
@@ -225,37 +210,43 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     return YES;
 }
 
-// Rotation, iPad split view / Stage Manager, and keyboard-driven resizes all land here and
-// nowhere else. Without this the renderer never learns the drawable changed size.
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    if (xwin_ == nullptr) {
+- (void)reportGeometry {
+    if (self.xwin == nullptr) {
         return;
     }
-    const CGRect b = self.bounds;
-    xwin_->handleWindowResize(static_cast<uint32_t>(b.size.width), static_cast<uint32_t>(b.size.height));
+    const CGSize size = self.bounds.size;
+    CGFloat scale = self.traitCollection.displayScale;
+    if (scale <= 0.0) {
+        scale = self.contentScaleFactor;
+    }
+    vne::xwin::WindowController& controller = self.xwin->controller();
+    controller.notifyScale(static_cast<float>(scale));
+    controller.notifyResize({static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height)},
+                            {static_cast<uint32_t>(size.width * scale), static_cast<uint32_t>(size.height * scale)});
+}
+
+// Rotation, iPad split view / Stage Manager and keyboard-driven resizes all land here and nowhere
+// else.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [self reportGeometry];
 }
 
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
-    if (xwin_ == nullptr) {
+    if (self.xwin == nullptr) {
         return;
     }
-    const UIEdgeInsets i = self.safeAreaInsets;
-    xwin_->handleWindowSafeAreaChanged(static_cast<float>(i.top),
-                                       static_cast<float>(i.left),
-                                       static_cast<float>(i.bottom),
-                                       static_cast<float>(i.right));
+    const UIEdgeInsets insets = self.safeAreaInsets;
+    self.xwin->controller().notifySafeArea(static_cast<float>(insets.top),
+                                           static_cast<float>(insets.left),
+                                           static_cast<float>(insets.bottom),
+                                           static_cast<float>(insets.right));
 }
 
 - (void)handleDisplayScaleTraitChangeFrom:(UITraitCollection*)previous {
-    if (xwin_ == nullptr) {
-        return;
-    }
-    const CGFloat scale = self.traitCollection.displayScale;
-    if (scale > 0.0 && (previous == nil || previous.displayScale != scale)) {
-        xwin_->handleWindowDpiChanged(static_cast<float>(scale));
-    }
+    (void)previous;
+    [self reportGeometry];
 }
 
 #if defined(__IPHONE_OS_VERSION_MIN_REQUIRED) && (__IPHONE_OS_VERSION_MIN_REQUIRED < 170000)
@@ -284,8 +275,8 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
 }
 
 - (void)notifyFocus:(BOOL)focused {
-    if (xwin_ != nullptr) {
-        xwin_->handleWindowFocus(focused == YES);
+    if (self.xwin != nullptr) {
+        self.xwin->controller().notifyFocus(focused == YES);
     }
 }
 
@@ -298,31 +289,20 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
 
 #if !defined(VNE_PLATFORM_VISIONOS)
 - (void)onHover:(UIHoverGestureRecognizer*)recognizer {
-    if (xwin_ == nullptr) {
+    if (self.xwin == nullptr) {
         return;
     }
     const CGPoint p = [recognizer locationInView:self];
-    xwin_->handleMouseMove(static_cast<double>(p.x), static_cast<double>(p.y), 0);
+    self.xwin->controller().dispatchMouseMove(p.x, p.y, 0);
 }
 #endif
 
-- (void)clearXwin {
-    xwin_ = nullptr;
-    NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
-    for (id observer : @[
-             app_active_observer_ ?: NSNull.null,
-             app_background_observer_ ?: NSNull.null,
-             app_foreground_observer_ ?: NSNull.null,
-             app_memory_observer_ ?: NSNull.null
-         ]) {
-        if (observer != NSNull.null) {
-            [center removeObserver:observer];
-        }
+- (void)detachFromWindow {
+    self.xwin = nullptr;
+    if (app_active_observer_ != nil) {
+        [NSNotificationCenter.defaultCenter removeObserver:app_active_observer_];
+        app_active_observer_ = nil;
     }
-    app_active_observer_ = nil;
-    app_background_observer_ = nil;
-    app_foreground_observer_ = nil;
-    app_memory_observer_ = nil;
 }
 
 // UIEventButtonMaskForButtonNumber(n) expands to (1 << (n - 1)), so button 2 is the
@@ -349,28 +329,32 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     const vne::events::MouseButton button = [self buttonFromEvent:event];
     const uint8_t modifiers = modifiersFromEvent(event);
 
+    if (self.xwin == nullptr) {
+        return;
+    }
+    vne::xwin::WindowController& controller = self.xwin->controller();
     switch (phase) {
         case vne::xwin::TouchPhase::eDown:
             pointer_button_ = button;
-            pointer_down_ = YES;
-            xwin_->handleMouseMove(x, y, modifiers);
-            xwin_->handleMouseButton(button, true, x, y, modifiers);
+            is_pointer_down_ = YES;
+            controller.dispatchMouseMove(x, y, modifiers);
+            controller.dispatchMouseButton(button, true, x, y, modifiers);
             break;
         case vne::xwin::TouchPhase::eMove:
-            xwin_->handleMouseMove(x, y, modifiers);
+            controller.dispatchMouseMove(x, y, modifiers);
             break;
         case vne::xwin::TouchPhase::eUp:
-            xwin_->handleMouseMove(x, y, modifiers);
-            if (pointer_down_) {
-                xwin_->handleMouseButton(pointer_button_, false, x, y, modifiers);
-                pointer_down_ = NO;
+            controller.dispatchMouseMove(x, y, modifiers);
+            if (is_pointer_down_) {
+                controller.dispatchMouseButton(pointer_button_, false, x, y, modifiers);
+                is_pointer_down_ = NO;
             }
             break;
     }
 }
 
 - (void)deliverTouches:(NSSet<UITouch*>*)touches phase:(vne::xwin::TouchPhase)phase event:(UIEvent*)event {
-    if (!xwin_) {
+    if (self.xwin == nullptr) {
         return;
     }
     NSUInteger button_mask = 0;
@@ -400,16 +384,16 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
         // first: bitmasking an Objective-C pointer directly is diagnosed.
         const auto touch_key = reinterpret_cast<uintptr_t>((__bridge const void*)touch);
         const uint32_t touch_id = static_cast<uint32_t>(touch_key & 0xFFFFFFFFu);
-        xwin_->handleTouch(touch_id,
-                           static_cast<double>(p.x),
-                           static_cast<double>(p.y),
-                           phase,
-                           modifiersFromEvent(event));
+        self.xwin->controller().dispatchTouch(touch_id,
+                                              static_cast<double>(p.x),
+                                              static_cast<double>(p.y),
+                                              phase,
+                                              modifiersFromEvent(event));
     }
 }
 
 - (void)emitScroll:(UIPanGestureRecognizer*)recognizer discrete:(BOOL)discrete {
-    if (!xwin_) {
+    if (self.xwin == nullptr) {
         return;
     }
     const UIGestureRecognizerState state = recognizer.state;
@@ -420,7 +404,7 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     }
 
     // Hover does not move the tracked cursor; update before zoom so hit-tests work.
-    xwin_->handleMouseMove(static_cast<double>(loc.x), static_cast<double>(loc.y), 0);
+    self.xwin->controller().dispatchMouseMove(loc.x, loc.y, 0);
     [recognizer setTranslation:CGPointZero inView:self];
     if (t.x == 0.0 && t.y == 0.0) {
         return;
@@ -431,7 +415,7 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     // mapping is monotonic in |t| and does not promote small chunks to a notch.
     const double dx = discrete ? discreteScrollUnit(t.x) : continuousScrollUnit(t.x);
     const double dy = discrete ? discreteScrollUnit(-t.y) : continuousScrollUnit(-t.y);
-    xwin_->handleMouseScroll(dx, dy, static_cast<double>(loc.x), static_cast<double>(loc.y), 0);
+    self.xwin->controller().dispatchScroll(static_cast<float>(dx), static_cast<float>(dy), loc.x, loc.y, 0);
 }
 
 - (void)onDiscreteScroll:(UIPanGestureRecognizer*)recognizer {
@@ -490,274 +474,97 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
 @end
 
 // ---------------------------------------------------------------------------
-// UIKitWindow implementation
-// ---------------------------------------------------------------------------
 namespace vne::xwin {
 
-UIKitWindow::UIKitWindow() = default;
+// -------------------------------------------------------------------------------------------------
+// Lifecycle
+// -------------------------------------------------------------------------------------------------
 
-UIKitWindow::~UIKitWindow() {
+UIKitNativeWindow::UIKitNativeWindow(WindowController& controller) noexcept
+    : controller_(controller) {}
+
+UIKitNativeWindow::~UIKitNativeWindow() {
+    destroy();
+}
+
+bool UIKitNativeWindow::create(const WindowDescriptor& descriptor, std::string& /*error*/) {
+    void* platform_data = descriptor.platform_data;
     uikitRunOnMainSync(^{
-      destroyNative();
-    });
-}
-
-void UIKitWindow::setEventOwner(UIKitWindowManager* owner) {
-    owner_ = owner;
-}
-
-void UIKitWindow::destroyNative() {
-    if (ui_view_) {
-        UIView* v = (__bridge_transfer UIView*)ui_view_;
-        ui_view_ = nullptr;
-        if ([v isKindOfClass:[VneXWinUIView class]]) {
-            [static_cast<VneXWinUIView*>(v) clearXwin];
-        }
-        [v removeFromSuperview];
-    }
-    if (ui_window_) {
-        UIWindow* window = (__bridge_transfer UIWindow*)ui_window_;
-        ui_window_ = nullptr;
-        window.hidden = YES;
-    }
-    open_ = false;
-}
-
-void UIKitWindow::initialize(const WindowDescriptor& descriptor) {
-    uikitRunOnMainSync(^{
-      destroyNative();
-      desc_ = descriptor;
-
       VneXWinUIWindow* window = nil;
       UIWindowScene* window_scene = nil;
       if (@available(iOS 13.0, *)) {
-          window_scene = vneXWinFindWindowScene(nil, desc_.platform_data);
+          window_scene = vneXWinFindWindowScene(nil, platform_data);
           if (window_scene != nil) {
               window = [[VneXWinUIWindow alloc] initWithWindowScene:window_scene];
           }
       }
       if (window == nil) {
 #if defined(VNE_PLATFORM_VISIONOS)
-          window = [[VneXWinUIWindow alloc] initWithFrame:CGRectMake(0, 0, 1280, 720)];
+          window = [[VneXWinUIWindow alloc] initWithFrame:CGRectMake(0, 0, kDefaultWidth, kDefaultHeight)];
 #else
           window = [[VneXWinUIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
 #endif
       }
 
-      UIWindowScene* bounds_scene = vneXWinFindWindowScene(window, desc_.platform_data);
-      if (bounds_scene == nil) {
-          bounds_scene = window_scene;
-      }
-
-      // The Metal view is the root view, so UIKit always sizes it to the window.
-      // desc_.size is a hint only and is overwritten from the view below.
       CGRect bounds = window.bounds;
-      if (bounds_scene != nil) {
-          bounds = vneXWinSceneBounds(bounds_scene);
-      } else if (CGRectIsEmpty(bounds)) {
-#if !defined(VNE_PLATFORM_VISIONOS)
-          bounds = UIScreen.mainScreen.bounds;
-#endif
+      if (window_scene != nil) {
+          bounds = vneXWinSceneBounds(window_scene);
       }
 
-      // Metal view must be the root view (not a subview). Scroll-type pans and
-      // HID I/O land on the first responder / root, not a covered child.
-      VneXWinRootViewController* root_vc = [[VneXWinRootViewController alloc] init];
-      VneXWinUIView* v = [[VneXWinUIView alloc] initWithFrame:bounds xwin:this];
-      v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-      root_vc.view = v;
-      window.rootViewController = root_vc;
-      v.frame = window.bounds;
+      // The Metal view is the root view, so UIKit always sizes it to the window, and scroll pans
+      // and HID input land on it rather than on a covered child. descriptor.size cannot hold.
+      VneXWinRootViewController* controller = [[VneXWinRootViewController alloc] init];
+      VneXWinUIView* view = [[VneXWinUIView alloc] initWithFrame:bounds];
+      view.xwin = this;
+      view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+      controller.view = view;
+      window.rootViewController = controller;
+      view.frame = window.bounds;
 
-      desc_.size.width = static_cast<uint32_t>(v.bounds.size.width);
-      desc_.size.height = static_cast<uint32_t>(v.bounds.size.height);
-
-      ui_view_ = (__bridge_retained void*)v;
+      ui_view_ = (__bridge_retained void*)view;
       ui_window_ = (__bridge_retained void*)window;
-      open_ = (ui_view_ != nullptr) && (ui_window_ != nullptr);
+
+      controller_.notifyMode(WindowMode::eFullscreen);  // an app's window always covers its scene
+      [view reportGeometry];
     });
+    return true;
 }
 
-void UIKitWindow::handleTouch(uint32_t touch_id, double x, double y, TouchPhase phase, uint8_t modifiers) {
-    events_.touch(touch_id, x, y, phase, modifiers);
-}
-
-void UIKitWindow::handleMouseButton(
-    vne::events::MouseButton button, bool pressed, double x, double y, uint8_t modifiers) {
-    events_.mouseButton(button, pressed, x, y, modifiers);
-}
-
-void UIKitWindow::handleMouseMove(double x, double y, uint8_t modifiers) {
-    events_.mouseMove(x, y, modifiers);
-}
-
-void UIKitWindow::handleMouseScroll(double x_offset, double y_offset, double x, double y, uint8_t modifiers) {
-    events_.mouseScroll(static_cast<float>(x_offset), static_cast<float>(y_offset), x, y, modifiers);
-}
-
-void UIKitWindow::handleWindowResize(uint32_t width, uint32_t height) {
-    if (desc_.size.width == width && desc_.size.height == height) {
+void UIKitNativeWindow::destroy() {
+    if (ui_window_ == nullptr) {
         return;
     }
-    desc_.size.width = width;
-    desc_.size.height = height;
-    events_.windowResize(width, height);
-}
-
-void UIKitWindow::handleWindowFocus(bool focused) {
-    events_.windowFocus(focused);
-}
-
-void UIKitWindow::handleWindowDpiChanged(float scale) {
-    events_.windowDpiChanged(scale);
-}
-
-void UIKitWindow::handleWindowSafeAreaChanged(float top, float left, float bottom, float right) {
-    events_.windowSafeAreaChanged(top, left, bottom, right);
-}
-
-void UIKitWindow::swapBuffers() {}
-
-void UIKitWindow::setTitle(const std::string& title) {
-    desc_.title = title;
-}
-
-void UIKitWindow::setWindowMode(WindowMode mode) {
-    desc_.mode = mode;
-}
-
-WindowMode UIKitWindow::getWindowMode() const noexcept {
-    return desc_.mode;
-}
-
-void UIKitWindow::setFullscreen(bool enabled) {
-    // On iOS the app always occupies the full screen; this is a no-op.
-    (void)enabled;
-}
-
-bool UIKitWindow::isFullscreen() const noexcept {
-    return true;  // iOS is always full-screen
-}
-
-void UIKitWindow::minimize() {
-    // iOS does not expose minimizing a view surface like a desktop window.
-}
-
-void UIKitWindow::maximize() {}
-
-void UIKitWindow::restore() {}
-
-void UIKitWindow::setWindowLimits(const WindowLimits& limits) {
-    desc_.limits = limits;
-}
-
-void UIKitWindow::setCursor(WindowCursor cursor) {
-    (void)cursor;
-}
-
-void UIKitWindow::setPosition(int x, int y) {
     uikitRunOnMainSync(^{
-      desc_.position.x = x;
-      desc_.position.y = y;
-      if (ui_view_) {
-          UIView* v = (__bridge UIView*)ui_view_;
-          CGRect f = v.frame;
-          f.origin.x = static_cast<CGFloat>(x);
-          f.origin.y = static_cast<CGFloat>(y);
-          v.frame = f;
-      }
+      VneXWinUIView* view = (__bridge_transfer VneXWinUIView*)ui_view_;
+      ui_view_ = nullptr;
+      [view detachFromWindow];
+      [view removeFromSuperview];
+      UIWindow* window = (__bridge_transfer UIWindow*)ui_window_;
+      ui_window_ = nullptr;
+      window.hidden = YES;
+      window.rootViewController = nil;
     });
 }
 
-WindowPosition UIKitWindow::getPosition() const {
-    if (!ui_view_) {
-        return desc_.position;
-    }
-    __block WindowPosition pos{};
-    UIKitWindow* self = const_cast<UIKitWindow*>(this);
+void UIKitNativeWindow::show() {
     uikitRunOnMainSync(^{
-      UIView* v = (__bridge UIView*)self->ui_view_;
-      pos = WindowPosition{static_cast<int32_t>(v.frame.origin.x), static_cast<int32_t>(v.frame.origin.y)};
-    });
-    return pos;
-}
-
-void UIKitWindow::resize(uint32_t width, uint32_t height) {
-    // Root view is sized to the window on every layout pass; a caller size cannot hold.
-    (void)width;
-    (void)height;
-}
-
-void UIKitWindow::close() {
-    uikitRunOnMainSync(^{
-      destroyNative();
+      [(__bridge UIWindow*)ui_window_ makeKeyAndVisible];
     });
 }
 
-bool UIKitWindow::isOpen() const noexcept {
-    return open_ && ui_view_ != nullptr && ui_window_ != nullptr;
-}
+// -------------------------------------------------------------------------------------------------
+// Getters
+// -------------------------------------------------------------------------------------------------
 
-NativeWindowHandle UIKitWindow::getNativeHandle() const noexcept {
+NativeWindowHandle UIKitNativeWindow::nativeHandle() const {
     NativeWindowHandle handle{};
     handle.api = WindowAPI::eIosUikitWindow;
     handle.ui_view = ui_view_;
     handle.ui_window = ui_window_;
-    if (ui_view_) {
-        UIView* view = (__bridge UIView*)ui_view_;
-        handle.ca_layer = (__bridge void*)view.layer;
+    if (ui_view_ != nullptr) {
+        handle.ca_layer = (__bridge void*)((__bridge UIView*)ui_view_).layer;
     }
     return handle;
-}
-
-WindowAPI UIKitWindow::getWindowAPI() const noexcept {
-    return WindowAPI::eIosUikitWindow;
-}
-
-int UIKitWindow::getWidth() const noexcept {
-    if (ui_view_) {
-        __block int width = 0;
-        UIKitWindow* self = const_cast<UIKitWindow*>(this);
-        uikitRunOnMainSync(^{
-          UIView* v = (__bridge UIView*)self->ui_view_;
-          width = static_cast<int>(CGRectGetWidth(v.bounds));
-        });
-        if (width > 0) {
-            return width;
-        }
-    }
-    return static_cast<int>(desc_.size.width);
-}
-
-int UIKitWindow::getHeight() const noexcept {
-    if (ui_view_) {
-        __block int height = 0;
-        UIKitWindow* self = const_cast<UIKitWindow*>(this);
-        uikitRunOnMainSync(^{
-          UIView* v = (__bridge UIView*)self->ui_view_;
-          height = static_cast<int>(CGRectGetHeight(v.bounds));
-        });
-        if (height > 0) {
-            return height;
-        }
-    }
-    return static_cast<int>(desc_.size.height);
-}
-
-float UIKitWindow::getDpiScale() const noexcept {
-#if defined(VNE_PLATFORM_VISIONOS)
-    if (ui_view_) {
-        UIView* v = (__bridge UIView*)ui_view_;
-        const CGFloat scale = v.traitCollection.displayScale;
-        if (scale > 0.0) {
-            return static_cast<float>(scale);
-        }
-    }
-    return 2.0F;
-#else
-    UIScreen* s = [UIScreen mainScreen];
-    return s ? static_cast<float>(s.scale) : 1.0F;
-#endif
 }
 
 }  // namespace vne::xwin

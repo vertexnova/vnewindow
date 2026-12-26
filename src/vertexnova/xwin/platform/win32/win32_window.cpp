@@ -11,693 +11,628 @@
 
 #include "win32_window.h"
 
-#include "win32_window_manager.h"
 #include "win32_map_key.h"
-#include "event_emitter.h"
+#include "win32_platform.h"
+#include "win32_system_function.h"
 
-#include <vertexnova/xwin/input_mapping.h>
+#include "common/window_controller.h"
 
-#include <vertexnova/events/types.h>
+#include "vertexnova/xwin/input_mapping.h"
 
 #include <windowsx.h>
 
-namespace vne::xwin {
+#include <algorithm>
+#include <array>
 
+namespace vne::xwin {
 namespace {
 
-constexpr wchar_t kClassName[] = L"VneXWinWnd";
+/** Drives on_live_resize while the user holds a resize drag still. */
+constexpr UINT_PTR kLiveResizeTimer = 0x564E45;
+constexpr UINT kLiveResizeInterval = 16;  // ms
+/** The low four bits of a WM_SYSCOMMAND belong to Windows. */
+constexpr WPARAM kSystemCommandMask = 0xFFF0U;
 
-/// Timer that drives on_live_resize while the user holds a resize/move drag still.
-constexpr UINT_PTR kLiveResizeTimerId = 0x564E45;  // "VNE"
-/// ~60 Hz. The system clamps anything below USER_TIMER_MINIMUM.
-constexpr UINT kLiveResizeTimerMs = 16;
+/** One bit per mouse button, for capture. */
+constexpr unsigned int kLeftBit = 1U << 0U;
+constexpr unsigned int kRightBit = 1U << 1U;
+constexpr unsigned int kMiddleBit = 1U << 2U;
+constexpr unsigned int kBackBit = 1U << 3U;
+constexpr unsigned int kForwardBit = 1U << 4U;
 
-std::wstring Utf8ToWide(const std::string& utf8) {
-    if (utf8.empty()) {
-        return std::wstring();
+/** Asks the desktop compositor to honour the alpha the renderer writes. */
+void enableTransparency(HWND window) noexcept {
+    struct BlurBehind {  // DWM_BLURBEHIND, declared here to load dwmapi only when needed
+        DWORD flags;
+        BOOL enable;
+        HRGN region;
+        BOOL transition_on_maximized;
+    };
+    using EnableBlurFn = HRESULT(WINAPI*)(HWND, const BlurBehind*);
+    static const auto s_enable_blur = systemFunction<EnableBlurFn>(L"dwmapi.dll", "DwmEnableBlurBehindWindow");
+    if (s_enable_blur == nullptr) {
+        return;
     }
-    int need = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), nullptr, 0);
-    if (need <= 0) {
-        return std::wstring();
+    // An empty blur region: per-pixel alpha without any blur.
+    constexpr DWORD kEnable = 0x1;
+    constexpr DWORD kRegion = 0x2;
+    const HRGN region = CreateRectRgn(0, 0, -1, -1);
+    const BlurBehind blur{kEnable | kRegion, TRUE, region, FALSE};
+    s_enable_blur(window, &blur);
+    DeleteObject(region);
+}
+
+unsigned int buttonBit(UINT message, WPARAM wparam) noexcept {
+    switch (message) {
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+            return kLeftBit;
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP:
+            return kRightBit;
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONUP:
+            return kMiddleBit;
+        default:
+            return GET_XBUTTON_WPARAM(wparam) == XBUTTON1 ? kBackBit : kForwardBit;
     }
-    std::wstring out(static_cast<size_t>(need), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), out.data(), need);
-    return out;
 }
 
 }  // namespace
 
-Win32Window::Win32Window() = default;
+// -------------------------------------------------------------------------------------------------
+// Messages
+// -------------------------------------------------------------------------------------------------
 
-Win32Window::~Win32Window() {
-    destroyWindow();
-}
-
-void Win32Window::setEventOwner(Win32WindowManager* owner) {
-    owner_ = owner;
-}
-
-void Win32Window::createWindow(const WindowDescriptor& descriptor) {
-    desc_ = descriptor;
-    HINSTANCE hinst = GetModuleHandleW(nullptr);
-
-    WNDCLASSEXW info{};
-    if (GetClassInfoExW(hinst, kClassName, &info) == 0) {
-        WNDCLASSEXW wc{};
-        wc.cbSize = sizeof(wc);
-        wc.style = CS_OWNDC;
-        wc.lpfnWndProc = &Win32Window::staticWndProc;
-        wc.hInstance = hinst;
-        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-        wc.lpszClassName = kClassName;
-        if (RegisterClassExW(&wc) == 0) {
-            return;
-        }
+LRESULT CALLBACK Win32NativeWindow::windowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_NCCREATE) {
+        const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lparam);
+        auto* self = static_cast<Win32NativeWindow*>(create->lpCreateParams);
+        self->hwnd_ = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
     }
-
-    RECT r{0, 0, static_cast<LONG>(desc_.size.width), static_cast<LONG>(desc_.size.height)};
-    DWORD style = WS_OVERLAPPEDWINDOW;
-    if (!desc_.decorated) {
-        style = WS_POPUP;
+    auto* self = reinterpret_cast<Win32NativeWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self == nullptr) {
+        return DefWindowProcW(window, message, wparam, lparam);
     }
-    AdjustWindowRect(&r, style, FALSE);
-
-    const std::wstring title = Utf8ToWide(desc_.title);
-    hwnd_ = CreateWindowExW(0,
-                            kClassName,
-                            title.c_str(),
-                            style,
-                            desc_.position.x,
-                            desc_.position.y,
-                            r.right - r.left,
-                            r.bottom - r.top,
-                            nullptr,
-                            nullptr,
-                            hinst,
-                            this);
-    if (hwnd_) {
-        open_ = true;
-        ShowWindow(hwnd_, desc_.visible ? SW_SHOW : SW_HIDE);
-        UpdateWindow(hwnd_);
-    }
-}
-
-void Win32Window::destroyWindow() {
-    if (hwnd_) {
-        ::DestroyWindow(hwnd_);
-        hwnd_ = nullptr;
-    }
-    open_ = false;
-}
-
-LRESULT CALLBACK Win32Window::staticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    Win32Window* self = nullptr;
-    if (msg == WM_NCCREATE) {
-        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
-        self = static_cast<Win32Window*>(cs->lpCreateParams);
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        self->hwnd_ = hwnd;
-    } else {
-        self = reinterpret_cast<Win32Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    }
-    if (!self) {
-        return DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-    const LRESULT out = self->handleMessage(hwnd, msg, wParam, lParam);
-    if (msg == WM_NCDESTROY) {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    if (message == WM_NCDESTROY) {
+        // destroy() detaches first, so somebody else is destroying the window.
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         self->hwnd_ = nullptr;
+        self->controller_.notifyDestroyed();
+        return DefWindowProcW(window, message, wparam, lparam);
     }
-    return out;
+    return self->handleMessage(message, wparam, lparam);
 }
 
-void Win32Window::handleLiveResizeTick() {
-    if (desc_.on_live_resize) {
-        desc_.on_live_resize();
-    }
-}
-
-LRESULT Win32Window::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    switch (msg) {
+LRESULT Win32NativeWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+    // A callback further down may destroy this window, which clears hwnd_.
+    const HWND window = hwnd_;
+    switch (message) {
         case WM_CLOSE:
-            events_.windowClose();
-            open_ = false;
-            ::DestroyWindow(hwnd);
+            controller_.requestClose();
             return 0;
-        case WM_SIZE: {
-            if (wParam == SIZE_MINIMIZED) {
-                // Previously swallowed entirely, so pause-on-minimize never worked on Windows.
-                minimized_ = true;
-                events_.windowMinimize();
-                return 0;
-            }
-            if (minimized_) {
-                minimized_ = false;
-                events_.windowRestore();
-            }
-            desc_.size.width = static_cast<uint32_t>(LOWORD(lParam));
-            desc_.size.height = static_cast<uint32_t>(HIWORD(lParam));
-            events_.windowResize(desc_.size.width, desc_.size.height);
-            // During a drag the app's message pump is parked inside DefWindowProc's modal loop.
-            // Tell the host now, from inside that loop, instead of when the mouse is released.
-            // WM_ENTERSIZEMOVE also covers title-bar moves: only arm the hold-still timer once a
-            // WM_SIZE proves this modal loop is a resize.
-            if (in_size_move_) {
-                ::SetTimer(hwnd, kLiveResizeTimerId, kLiveResizeTimerMs, nullptr);
-                handleLiveResizeTick();
-            }
+        case WM_SIZE:
+            handleSize(wparam);
+            return 0;
+        case WM_MOVE:
+            reportPosition();
+            updateCursorClip();
+            return 0;
+        case WM_DPICHANGED: {
+            // The suggested frame keeps the window the same physical size on the new monitor.
+            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+            controller_.notifyScale(static_cast<float>(HIWORD(wparam)) / static_cast<float>(USER_DEFAULT_SCREEN_DPI));
+            SetWindowPos(window,
+                         nullptr,
+                         suggested->left,
+                         suggested->top,
+                         suggested->right - suggested->left,
+                         suggested->bottom - suggested->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
+        // While an edge or the title bar is dragged, the application's loop is parked inside
+        // DefWindowProc, so on_live_resize is called from here.
         case WM_ENTERSIZEMOVE:
-            in_size_move_ = true;
+            is_in_size_move_ = true;
             return 0;
         case WM_EXITSIZEMOVE:
-            ::KillTimer(hwnd, kLiveResizeTimerId);
-            in_size_move_ = false;
+            KillTimer(window, kLiveResizeTimer);
+            is_in_size_move_ = false;
             return 0;
         case WM_TIMER:
-            if (wParam == kLiveResizeTimerId) {
-                if (in_size_move_) {
-                    handleLiveResizeTick();
-                }
+            if (wparam == kLiveResizeTimer) {
+                controller_.liveResizeTick();
                 return 0;
             }
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        case WM_MOVE: {
-            // TODO(xwin): Investigate windowMove vs getPosition()/setPosition() origin consistency.
-            // WM_MOVE lParam is the client-area origin; getPosition() returns GetWindowRect frame
-            // origin. Aligning these may matter for listeners that compare the event with
-            // getPosition(). Verify against vnerhi/vnegfx multi-backend samples before changing.
-            desc_.position.x = static_cast<int32_t>(GET_X_LPARAM(lParam));
-            desc_.position.y = static_cast<int32_t>(GET_Y_LPARAM(lParam));
-            events_.windowMove(desc_.position.x, desc_.position.y);
-            return 0;
-        }
-#if defined(WM_DPICHANGED)
-        case WM_DPICHANGED: {
-            // Fires when the window moves between monitors of different scale. lParam is the
-            // suggested new frame; honouring it keeps the window the same physical size.
-            const auto dpi = static_cast<uint32_t>(HIWORD(wParam));
-            const auto* suggested = reinterpret_cast<const RECT*>(lParam);
-            if (suggested != nullptr) {
-                ::SetWindowPos(hwnd,
-                               nullptr,
-                               suggested->left,
-                               suggested->top,
-                               suggested->right - suggested->left,
-                               suggested->bottom - suggested->top,
-                               SWP_NOZORDER | SWP_NOACTIVATE);
+            break;
+        case WM_GETMINMAXINFO: {
+            auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+            if (!is_covering_ && limits_.has_min_size) {
+                const SIZE frame = frameSize(limits_.min_size.width, limits_.min_size.height);
+                info->ptMinTrackSize = {frame.cx, frame.cy};
             }
-            events_.windowDpiChanged(static_cast<float>(dpi) / 96.0F);
+            if (!is_covering_ && limits_.has_max_size) {
+                const SIZE frame = frameSize(limits_.max_size.width, limits_.max_size.height);
+                info->ptMaxTrackSize = {frame.cx, frame.cy};
+            }
             return 0;
         }
-#endif
-        case WM_DESTROY:
-            open_ = false;
-            return 0;
         case WM_SETFOCUS:
-            events_.windowFocus(true);
+            controller_.notifyFocus(true);
+            updateCursorClip();
             return 0;
         case WM_KILLFOCUS:
-            events_.windowFocus(false);
+            ClipCursor(nullptr);
+            controller_.notifyFocus(false);
             return 0;
+        case WM_SETCURSOR:
+            if (cursor_ != WindowCursor::eNormal && LOWORD(lparam) == HTCLIENT) {
+                SetCursor(nullptr);
+                return TRUE;
+            }
+            break;
         case WM_KEYDOWN:
-        case WM_SYSKEYDOWN: {
-            const vne::events::KeyCode kc = mapNativeKeyToEvents(WindowAPI::eWin32Window,
-                                                                 packWin32NativeKey(wParam, lParam),
-                                                                 desc_.input_mapping.get());
-            if (kc != vne::events::KeyCode::eUnknown) {
-                const std::uint8_t mods =
-                    mapNativeModifiersToEvents(WindowAPI::eWin32Window,
-                                               static_cast<std::uint64_t>(mapWin32ModifierFlags()),
-                                               desc_.input_mapping.get());
-                const bool repeat = (lParam & (1 << 30)) != 0;
-                events_.keyDown(kc, mods, repeat);
-            }
-            if (msg == WM_SYSKEYDOWN) {
-                return DefWindowProcW(hwnd, msg, wParam, lParam);
-            }
-            return 0;
-        }
         case WM_KEYUP:
-        case WM_SYSKEYUP: {
-            const vne::events::KeyCode kc = mapNativeKeyToEvents(WindowAPI::eWin32Window,
-                                                                 packWin32NativeKey(wParam, lParam),
-                                                                 desc_.input_mapping.get());
-            if (kc != vne::events::KeyCode::eUnknown) {
-                const std::uint8_t mods =
-                    mapNativeModifiersToEvents(WindowAPI::eWin32Window,
-                                               static_cast<std::uint64_t>(mapWin32ModifierFlags()),
-                                               desc_.input_mapping.get());
-                events_.keyUp(kc, mods);
-            }
-            if (msg == WM_SYSKEYUP) {
-                return DefWindowProcW(hwnd, msg, wParam, lParam);
-            }
+            handleKey(message, wparam, lparam);
             return 0;
-        }
+        case WM_SYSKEYDOWN:
+        case WM_SYSKEYUP:
+            handleKey(message, wparam, lparam);
+            break;  // Alt+F4 and friends stay with the system
+        case WM_SYSCOMMAND:
+            // A lone Alt or F10 would enter a menu loop that stalls the application.
+            if ((wparam & kSystemCommandMask) == SC_KEYMENU) {
+                return 0;
+            }
+            break;
+        case WM_CHAR:
+            handleChar(static_cast<wchar_t>(wparam));
+            return 0;
+        case WM_MOUSEMOVE:
+            controller_.dispatchMouseMove(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam), modifiers());
+            return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
         case WM_RBUTTONDOWN:
         case WM_RBUTTONUP:
         case WM_MBUTTONDOWN:
         case WM_MBUTTONUP:
+            handleButton(message, wparam, lparam);
+            return 0;
         case WM_XBUTTONDOWN:
-        case WM_XBUTTONUP: {
-            const std::uint8_t mods = mapNativeModifiersToEvents(WindowAPI::eWin32Window,
-                                                                 static_cast<std::uint64_t>(mapWin32ModifierFlags()),
-                                                                 desc_.input_mapping.get());
-            const vne::events::MouseButton btn =
-                mapNativeMouseToEvents(WindowAPI::eWin32Window, packWin32Mouse(msg, wParam), desc_.input_mapping.get());
-            const bool down =
-                (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN);
-            events_.mouseButton(btn,
-                                down,
-                                static_cast<double>(GET_X_LPARAM(lParam)),
-                                static_cast<double>(GET_Y_LPARAM(lParam)),
-                                mods);
+        case WM_XBUTTONUP:
+            handleButton(message, wparam, lparam);
+            return TRUE;
+        case WM_CAPTURECHANGED:
+            held_buttons_ = 0U;
             return 0;
-        }
-        case WM_MOUSEMOVE: {
-            const std::uint8_t mods = mapNativeModifiersToEvents(WindowAPI::eWin32Window,
-                                                                 static_cast<std::uint64_t>(mapWin32ModifierFlags()),
-                                                                 desc_.input_mapping.get());
-            events_.mouseMove(static_cast<double>(GET_X_LPARAM(lParam)),
-                              static_cast<double>(GET_Y_LPARAM(lParam)),
-                              mods);
-            return 0;
-        }
         case WM_MOUSEWHEEL:
-        case WM_MOUSEHWHEEL: {
-            const short delta = GET_WHEEL_DELTA_WPARAM(wParam);
-            const float step = static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA);
-            // Wheel messages report screen coordinates, unlike every other mouse message here.
-            POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-            ::ScreenToClient(hwnd, &pt);
-            const std::uint8_t mods = mapNativeModifiersToEvents(WindowAPI::eWin32Window,
-                                                                 static_cast<std::uint64_t>(mapWin32ModifierFlags()),
-                                                                 desc_.input_mapping.get());
-            const double cx = static_cast<double>(pt.x);
-            const double cy = static_cast<double>(pt.y);
-            if (msg == WM_MOUSEWHEEL) {
-                events_.mouseScroll(0.0F, step, cx, cy, mods);
-            } else {
-                events_.mouseScroll(step, 0.0F, cx, cy, mods);
-            }
+        case WM_MOUSEHWHEEL:
+            handleWheel(message, wparam, lparam);
             return 0;
-        }
-        case WM_CHAR: {
-            // wParam is a UTF-16 code unit; reassemble surrogate pairs before emitting UTF-8.
-            const wchar_t ch = static_cast<wchar_t>(wParam);
-            if (ch >= 0xD800 && ch <= 0xDBFF) {
-                pending_high_surrogate_ = ch;
-                return 0;
-            }
-            wchar_t wide[3] = {};
-            int wide_len = 0;
-            if (pending_high_surrogate_ != 0 && ch >= 0xDC00 && ch <= 0xDFFF) {
-                wide[0] = pending_high_surrogate_;
-                wide[1] = ch;
-                wide_len = 2;
-            } else {
-                wide[0] = ch;
-                wide_len = 1;
-            }
-            pending_high_surrogate_ = 0;
-            if (ch >= 0x20 || ch == '\t') {  // skip control chars except tab
-                char utf8[5] = {};
-                const int n = WideCharToMultiByte(CP_UTF8, 0, wide, wide_len, utf8, 4, nullptr, nullptr);
-                if (n > 0) {
-                    utf8[n] = '\0';
-                    events_.textInput(utf8);
-                }
-            }
-            return 0;
-        }
-        case WM_GETMINMAXINFO: {
-            auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
-            if (desc_.limits.has_min_size) {
-                mmi->ptMinTrackSize.x = static_cast<LONG>(desc_.limits.min_size.width);
-                mmi->ptMinTrackSize.y = static_cast<LONG>(desc_.limits.min_size.height);
-            }
-            if (desc_.limits.has_max_size) {
-                mmi->ptMaxTrackSize.x = static_cast<LONG>(desc_.limits.max_size.width);
-                mmi->ptMaxTrackSize.y = static_cast<LONG>(desc_.limits.max_size.height);
-            }
-            return 0;
-        }
         default:
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
+            break;
     }
+    return DefWindowProcW(window, message, wparam, lparam);
 }
 
-void Win32Window::initialize(const WindowDescriptor& descriptor) {
-    destroyWindow();
-    createWindow(descriptor);
+void Win32NativeWindow::handleKey(UINT message, WPARAM wparam, LPARAM lparam) {
+    const bool pressed = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+    controller_.dispatchKey(controller_.mapKey(packWin32NativeKey(wparam, static_cast<std::uintptr_t>(lparam))),
+                            pressed,
+                            modifiers());
 }
 
-void Win32Window::pollEvents() {
-    if (!hwnd_) {
-        return;
-    }
-    MSG msg{};
-    while (PeekMessageW(&msg, hwnd_, 0, 0, PM_REMOVE)) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
-}
-
-void Win32Window::swapBuffers() {}
-
-void Win32Window::setTitle(const std::string& title) {
-    desc_.title = title;
-    if (hwnd_) {
-        SetWindowTextW(hwnd_, Utf8ToWide(title).c_str());
-    }
-}
-
-void Win32Window::setWindowMode(WindowMode mode) {
-    if (!hwnd_) {
-        mode_ = mode;
-        if (mode != WindowMode::eFullscreen) {
-            windowed_mode_before_fullscreen_ = mode;
+void Win32NativeWindow::handleButton(UINT message, WPARAM wparam, LPARAM lparam) {
+    const bool pressed = message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN
+                         || message == WM_XBUTTONDOWN;
+    const HWND window = hwnd_;
+    // Capture while any button is down, so a drag that leaves the window still gets its release.
+    if (pressed) {
+        if (held_buttons_ == 0U) {
+            SetCapture(window);
         }
-        return;
-    }
-    if (mode == WindowMode::eFullscreen) {
-        setFullscreen(true);
-        return;
-    }
-    if (fullscreen_) {
-        setFullscreen(false);
-    }
-    mode_ = mode;
-    windowed_mode_before_fullscreen_ = mode;
-    if (mode == WindowMode::eBorderless) {
-        HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO mi{};
-        mi.cbSize = sizeof(mi);
-        GetMonitorInfoW(mon, &mi);
-        SetWindowLongW(hwnd_, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-        SetWindowPos(hwnd_,
-                     HWND_TOP,
-                     mi.rcMonitor.left,
-                     mi.rcMonitor.top,
-                     mi.rcMonitor.right - mi.rcMonitor.left,
-                     mi.rcMonitor.bottom - mi.rcMonitor.top,
-                     SWP_FRAMECHANGED | SWP_NOACTIVATE);
-        return;
-    }
-    SetWindowLongW(hwnd_, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER);
-}
-
-WindowMode Win32Window::getWindowMode() const noexcept {
-    return mode_;
-}
-
-void Win32Window::setFullscreen(bool enabled) {
-    if (!hwnd_ || enabled == fullscreen_) {
-        return;
-    }
-    if (enabled) {
-        if (mode_ != WindowMode::eFullscreen) {
-            windowed_mode_before_fullscreen_ = mode_;
-        }
-        // Save current style and rect
-        saved_style_ = static_cast<DWORD>(GetWindowLongW(hwnd_, GWL_STYLE));
-        GetWindowRect(hwnd_, &saved_rect_);
-        // Get monitor covering the window
-        HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO mi{};
-        mi.cbSize = sizeof(mi);
-        GetMonitorInfoW(mon, &mi);
-        SetWindowLongW(hwnd_, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-        SetWindowPos(hwnd_,
-                     HWND_TOP,
-                     mi.rcMonitor.left,
-                     mi.rcMonitor.top,
-                     mi.rcMonitor.right - mi.rcMonitor.left,
-                     mi.rcMonitor.bottom - mi.rcMonitor.top,
-                     SWP_FRAMECHANGED | SWP_NOACTIVATE);
-        mode_ = WindowMode::eFullscreen;
+        held_buttons_ |= buttonBit(message, wparam);
     } else {
-        SetWindowLongW(hwnd_, GWL_STYLE, saved_style_);
+        held_buttons_ &= ~buttonBit(message, wparam);
+        if (held_buttons_ == 0U && GetCapture() == window) {
+            ReleaseCapture();
+        }
+    }
+    controller_.dispatchMouseButton(controller_.mapButton(packWin32Mouse(message, wparam)),
+                                    pressed,
+                                    GET_X_LPARAM(lparam),
+                                    GET_Y_LPARAM(lparam),
+                                    modifiers());
+}
+
+void Win32NativeWindow::handleWheel(UINT message, WPARAM wparam, LPARAM lparam) {
+    const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
+    // Unlike the other mouse messages, the wheel reports screen coordinates.
+    POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+    ScreenToClient(hwnd_, &point);
+    if (message == WM_MOUSEWHEEL) {
+        controller_.dispatchScroll(0.0F, notches, point.x, point.y, modifiers());
+    } else {
+        // Windows counts to the right as positive; events count to the left.
+        controller_.dispatchScroll(-notches, 0.0F, point.x, point.y, modifiers());
+    }
+}
+
+void Win32NativeWindow::handleChar(wchar_t character) {
+    if (IS_HIGH_SURROGATE(character)) {
+        high_surrogate_ = character;
+        return;
+    }
+    std::array<wchar_t, 3> wide{character, 0, 0};  // two halves of a surrogate pair and the terminator
+    if (IS_LOW_SURROGATE(character) && high_surrogate_ != 0) {
+        wide[0] = high_surrogate_;
+        wide[1] = character;
+    }
+    high_surrogate_ = 0;
+    controller_.dispatchText(wideToUtf8(wide.data()).c_str());
+}
+
+void Win32NativeWindow::handleSize(WPARAM kind) {
+    if (kind == SIZE_MINIMIZED) {
+        controller_.notifyMinimized(true);
+        return;
+    }
+    controller_.notifyMinimized(false);
+    if (!is_covering_) {
+        controller_.notifyMode(kind == SIZE_MAXIMIZED ? WindowMode::eMaximized : WindowMode::eWindowed);
+    }
+    reportGeometry();
+    updateCursorClip();
+    // WM_ENTERSIZEMOVE also starts title-bar moves; only a size change proves this is a resize.
+    if (is_in_size_move_) {
+        SetTimer(hwnd_, kLiveResizeTimer, kLiveResizeInterval, nullptr);
+        controller_.liveResizeTick();
+    }
+}
+
+void Win32NativeWindow::reportGeometry() {
+    RECT client{};
+    if (hwnd_ == nullptr || IsIconic(hwnd_) != 0 || GetClientRect(hwnd_, &client) == 0) {
+        return;
+    }
+    const WindowSize size{static_cast<uint32_t>(client.right), static_cast<uint32_t>(client.bottom)};
+    controller_.notifyResize(size, size);  // per-monitor aware: window units are pixels
+}
+
+void Win32NativeWindow::reportPosition() {
+    RECT frame{};
+    // A minimized window is parked far off screen; that is not a position.
+    if (hwnd_ != nullptr && IsIconic(hwnd_) == 0 && GetWindowRect(hwnd_, &frame) != 0) {
+        controller_.notifyMove({frame.left, frame.top});
+    }
+}
+
+void Win32NativeWindow::updateCursorClip() const {
+    if (cursor_ != WindowCursor::eDisabled || hwnd_ == nullptr || GetFocus() != hwnd_) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&client), 2);
+    ClipCursor(&client);
+}
+
+uint8_t Win32NativeWindow::modifiers() const {
+    return controller_.mapModifiers(mapWin32ModifierFlags());
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lifecycle
+// -------------------------------------------------------------------------------------------------
+
+Win32NativeWindow::Win32NativeWindow(WindowController& controller, Win32Platform& platform) noexcept
+    : controller_(controller)
+    , platform_(platform) {}
+
+Win32NativeWindow::~Win32NativeWindow() {
+    destroy();
+}
+
+bool Win32NativeWindow::create(const WindowDescriptor& descriptor, std::string& error) {
+    const DWORD window_style = descriptor.decorated ? WS_OVERLAPPEDWINDOW : (WS_POPUP | WS_MINIMIZEBOX);
+    const std::wstring title = utf8ToWide(descriptor.title);
+    // Created small and sized below, once the monitor and its DPI are known.
+    const HWND window = CreateWindowExW(0,
+                                        Win32Platform::kWindowClass,
+                                        title.c_str(),
+                                        window_style,
+                                        descriptor.position.x,
+                                        descriptor.position.y,
+                                        1,
+                                        1,
+                                        nullptr,
+                                        nullptr,
+                                        GetModuleHandleW(nullptr),
+                                        this);
+    if (window == nullptr) {
+        error = "CreateWindowExW failed, error " + std::to_string(GetLastError()) + ".";
+        return false;
+    }
+    show_command_ = descriptor.focused ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE;
+    if (descriptor.transparent) {
+        enableTransparency(window);
+    }
+    controller_.notifyScale(static_cast<float>(Win32Platform::dpiOf(window))
+                            / static_cast<float>(USER_DEFAULT_SCREEN_DPI));
+    setSize(descriptor.size.width, descriptor.size.height);
+    reportGeometry();
+    reportPosition();
+    return true;
+}
+
+void Win32NativeWindow::destroy() {
+    if (hwnd_ != nullptr) {
+        // Detach first: messages sent during destruction must not reach the controller again.
+        const HWND window = hwnd_;
+        hwnd_ = nullptr;
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        DestroyWindow(window);
+    }
+    if (icon_ != nullptr) {
+        DestroyIcon(icon_);
+        icon_ = nullptr;
+    }
+}
+
+void Win32NativeWindow::show() {
+    ShowWindow(hwnd_, show_command_);
+    UpdateWindow(hwnd_);
+    show_command_ = SW_SHOW;
+}
+
+void Win32NativeWindow::hide() {
+    ShowWindow(hwnd_, SW_HIDE);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Setters
+// -------------------------------------------------------------------------------------------------
+
+void Win32NativeWindow::setTitle(const std::string& utf8_title) {
+    SetWindowTextW(hwnd_, utf8ToWide(utf8_title).c_str());
+}
+
+void Win32NativeWindow::setMode(WindowMode mode, uint32_t monitor) {
+    if (mode == WindowMode::eFullscreen || mode == WindowMode::eBorderless) {
+        // Windows has one way to do both: an undecorated window over the whole monitor.
+        cover(monitor);
+        controller_.notifyMode(mode);
+        return;
+    }
+    uncover();
+    const bool visible = IsWindowVisible(hwnd_) != 0;
+    if (mode == WindowMode::eMaximized) {
+        if (visible) {
+            ShowWindow(hwnd_, SW_MAXIMIZE);
+        } else {
+            show_command_ = SW_SHOWMAXIMIZED;
+        }
+    } else if (visible && IsZoomed(hwnd_) != 0) {
+        ShowWindow(hwnd_, SW_RESTORE);
+    } else if (!visible) {
+        show_command_ = SW_SHOWNORMAL;
+    }
+    controller_.notifyMode(mode);
+}
+
+void Win32NativeWindow::cover(uint32_t monitor) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &info);
+    RECT target = info.rcMonitor;
+    const std::vector<MonitorInfo> monitors = platform_.monitors();
+    if (monitor < monitors.size()) {
+        const WindowBounds& bounds = monitors[monitor].bounds;
+        target = {bounds.position.x,
+                  bounds.position.y,
+                  bounds.position.x + static_cast<LONG>(bounds.size.width),
+                  bounds.position.y + static_cast<LONG>(bounds.size.height)};
+    }
+    const bool visible = IsWindowVisible(hwnd_) != 0;
+    if (!is_covering_) {
+        is_covering_ = true;
+        saved_style_ = style();
+        saved_placement_.length = sizeof(saved_placement_);
+        GetWindowPlacement(hwnd_, &saved_placement_);
+    }
+    setStyle(WS_POPUP | (visible ? WS_VISIBLE : 0U));
+    SetWindowPos(hwnd_,
+                 HWND_TOP,
+                 target.left,
+                 target.top,
+                 target.right - target.left,
+                 target.bottom - target.top,
+                 SWP_FRAMECHANGED | SWP_NOACTIVATE);
+}
+
+void Win32NativeWindow::uncover() {
+    if (!is_covering_) {
+        return;
+    }
+    is_covering_ = false;
+    const bool visible = IsWindowVisible(hwnd_) != 0;
+    setStyle((saved_style_ & ~static_cast<DWORD>(WS_VISIBLE)) | (visible ? WS_VISIBLE : 0U));
+    if (!visible) {
+        saved_placement_.showCmd = SW_HIDE;
+    }
+    SetWindowPlacement(hwnd_, &saved_placement_);
+    SetWindowPos(hwnd_,
+                 nullptr,
+                 0,
+                 0,
+                 0,
+                 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void Win32NativeWindow::setPosition(int32_t x, int32_t y) {
+    if (!is_covering_) {
+        SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+void Win32NativeWindow::setSize(uint32_t width, uint32_t height) {
+    if (is_covering_) {
+        return;
+    }
+    const SIZE frame = frameSize(width, height);
+    if (IsZoomed(hwnd_) != 0) {
+        ShowWindow(hwnd_, SW_RESTORE);
+    }
+    SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void Win32NativeWindow::setLimits(const WindowLimits& limits) {
+    limits_ = limits;
+    RECT frame{};
+    if (!is_covering_ && GetWindowRect(hwnd_, &frame) != 0) {
+        // Re-applying the size makes Windows ask for the limits and clamp to them.
         SetWindowPos(hwnd_,
                      nullptr,
-                     saved_rect_.left,
-                     saved_rect_.top,
-                     saved_rect_.right - saved_rect_.left,
-                     saved_rect_.bottom - saved_rect_.top,
-                     SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER);
-        ShowWindow(hwnd_, SW_RESTORE);
-        mode_ = windowed_mode_before_fullscreen_;
-    }
-    fullscreen_ = enabled;
-}
-
-bool Win32Window::isFullscreen() const noexcept {
-    return fullscreen_;
-}
-
-void Win32Window::minimize() {
-    if (hwnd_) {
-        ShowWindow(hwnd_, SW_MINIMIZE);
+                     0,
+                     0,
+                     frame.right - frame.left,
+                     frame.bottom - frame.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
-void Win32Window::maximize() {
-    if (hwnd_) {
-        ShowWindow(hwnd_, SW_MAXIMIZE);
+void Win32NativeWindow::setResizable(bool enabled) {
+    constexpr DWORD kResizeBits = WS_THICKFRAME | WS_MAXIMIZEBOX;
+    const DWORD current = is_covering_ ? saved_style_ : style();
+    if ((current & WS_POPUP) != 0U) {
+        return;  // undecorated windows have no frame to drag
     }
-}
-
-void Win32Window::restore() {
-    if (hwnd_) {
-        ShowWindow(hwnd_, SW_RESTORE);
-    }
-}
-
-void Win32Window::setWindowLimits(const WindowLimits& limits) {
-    desc_.limits = limits;
-    // Limits are enforced in WM_GETMINMAXINFO inside handleMessage
-}
-
-void Win32Window::setCursor(WindowCursor cursor) {
-    switch (cursor) {
-        case WindowCursor::eHidden:
-            while (ShowCursor(FALSE) >= 0) {
-            }
-            ClipCursor(nullptr);
-            break;
-        case WindowCursor::eDisabled:
-            while (ShowCursor(FALSE) >= 0) {
-            }
-            if (hwnd_) {
-                RECT r{};
-                GetClientRect(hwnd_, &r);
-                MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&r), 2);
-                ClipCursor(&r);
-            }
-            break;
-        case WindowCursor::eNormal:
-        default:
-            while (ShowCursor(TRUE) < 0) {
-            }
-            ClipCursor(nullptr);
-            break;
-    }
-}
-
-void Win32Window::setPosition(int x, int y) {
-    desc_.position.x = x;
-    desc_.position.y = y;
-    if (hwnd_) {
-        SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    }
-}
-
-WindowPosition Win32Window::getPosition() const {
-    WindowPosition position = desc_.position;
-    if (hwnd_) {
-        RECT r{};
-        if (GetWindowRect(hwnd_, &r)) {
-            position.x = r.left;
-            position.y = r.top;
-        }
-    }
-    return position;
-}
-
-void Win32Window::resize(uint32_t width, uint32_t height) {
-    desc_.size.width = width;
-    desc_.size.height = height;
-    if (hwnd_) {
-        RECT client_rect{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
-        const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
-        const DWORD ex_style = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
-        const BOOL has_menu = GetMenu(hwnd_) != nullptr ? TRUE : FALSE;
-        if (AdjustWindowRectEx(&client_rect, style, has_menu, ex_style) == FALSE) {
-            client_rect.right = static_cast<LONG>(width);
-            client_rect.bottom = static_cast<LONG>(height);
-        }
-        const int outer_width = static_cast<int>(client_rect.right - client_rect.left);
-        const int outer_height = static_cast<int>(client_rect.bottom - client_rect.top);
-        SetWindowPos(hwnd_, nullptr, 0, 0, outer_width, outer_height, SWP_NOMOVE | SWP_NOZORDER);
-    }
-}
-
-void Win32Window::close() {
-    if (hwnd_) {
-        ::DestroyWindow(hwnd_);
-        hwnd_ = nullptr;
-    }
-    open_ = false;
-}
-
-bool Win32Window::isOpen() const noexcept {
-    return open_ && hwnd_ != nullptr;
-}
-
-NativeWindowHandle Win32Window::getNativeHandle() const noexcept {
-    NativeWindowHandle handle{};
-    handle.api = WindowAPI::eWin32Window;
-    handle.hwnd = hwnd_;
-    return handle;
-}
-
-WindowAPI Win32Window::getWindowAPI() const noexcept {
-    return WindowAPI::eWin32Window;
-}
-
-int Win32Window::getWidth() const noexcept {
-    return static_cast<int>(desc_.size.width);
-}
-
-int Win32Window::getHeight() const noexcept {
-    return static_cast<int>(desc_.size.height);
-}
-
-float Win32Window::getDpiScale() const noexcept {
-    if (!hwnd_) {
-        return 1.0F;
-    }
-    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
-    static auto fn =
-        reinterpret_cast<GetDpiForWindowFn>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
-    if (fn) {
-        return static_cast<float>(fn(hwnd_)) / 96.0F;
-    }
-    return 1.0F;
-}
-
-std::string Win32Window::getClipboardText() const {
-    if (!OpenClipboard(hwnd_)) {
-        return {};
-    }
-    HANDLE h = GetClipboardData(CF_UNICODETEXT);
-    if (!h) {
-        CloseClipboard();
-        return {};
-    }
-    const auto* wstr = static_cast<const wchar_t*>(GlobalLock(h));
-    if (!wstr) {
-        CloseClipboard();
-        return {};
-    }
-    const int len = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
-    std::string result;
-    if (len > 1) {
-        result.resize(static_cast<size_t>(len - 1));
-        WideCharToMultiByte(CP_UTF8, 0, wstr, -1, result.data(), len, nullptr, nullptr);
-    }
-    GlobalUnlock(h);
-    CloseClipboard();
-    return result;
-}
-
-void Win32Window::setClipboardText(const std::string& text) {
-    const int wlen = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-    if (wlen <= 0) {
+    const DWORD wanted = enabled ? (current | kResizeBits) : (current & ~kResizeBits);
+    if (is_covering_) {
+        saved_style_ = wanted;
         return;
     }
-
-    HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(wlen) * sizeof(wchar_t));
-    if (!hg) {
-        return;
-    }
-
-    auto* wstr = static_cast<wchar_t*>(GlobalLock(hg));
-    if (!wstr) {
-        GlobalFree(hg);
-        return;
-    }
-
-    if (MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wstr, wlen) <= 0) {
-        GlobalUnlock(hg);
-        GlobalFree(hg);
-        return;
-    }
-    GlobalUnlock(hg);
-
-    if (!OpenClipboard(hwnd_)) {
-        GlobalFree(hg);
-        return;
-    }
-
-    EmptyClipboard();
-    if (!SetClipboardData(CF_UNICODETEXT, hg)) {
-        GlobalFree(hg);
-    }
-    CloseClipboard();
+    setStyle(wanted);
+    SetWindowPos(hwnd_,
+                 nullptr,
+                 0,
+                 0,
+                 0,
+                 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void Win32Window::setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height) {
-    const size_t expected_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4U;
-    if (!hwnd_ || rgba_pixels.empty() || width == 0U || height == 0U || rgba_pixels.size() < expected_bytes) {
-        return;
+void Win32NativeWindow::setAlwaysOnTop(bool enabled) {
+    SetWindowPos(hwnd_, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void Win32NativeWindow::setCursor(WindowCursor cursor) {
+    cursor_ = cursor;
+    if (cursor == WindowCursor::eDisabled) {
+        updateCursorClip();
+    } else {
+        ClipCursor(nullptr);
     }
-    BITMAPV5HEADER bi{};
-    bi.bV5Size = sizeof(BITMAPV5HEADER);
-    bi.bV5Width = static_cast<LONG>(width);
-    bi.bV5Height = -static_cast<LONG>(height);  // top-down
-    bi.bV5Planes = 1;
-    bi.bV5BitCount = 32;
-    bi.bV5Compression = BI_BITFIELDS;
-    bi.bV5RedMask = 0x00FF0000U;
-    bi.bV5GreenMask = 0x0000FF00U;
-    bi.bV5BlueMask = 0x000000FFU;
-    bi.bV5AlphaMask = 0xFF000000U;
+    // WM_SETCURSOR only arrives when the pointer moves; apply it now if the pointer is here.
+    POINT point{};
+    if (GetCursorPos(&point) != 0 && WindowFromPoint(point) == hwnd_) {
+        SetCursor(cursor == WindowCursor::eNormal ? LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW))
+                                                  : nullptr);
+    }
+}
+
+void Win32NativeWindow::setIcon(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) {
+    BITMAPV5HEADER header{};
+    header.bV5Size = sizeof(header);
+    header.bV5Width = static_cast<LONG>(width);
+    header.bV5Height = -static_cast<LONG>(height);  // top-down
+    header.bV5Planes = 1;
+    header.bV5BitCount = 32;
+    header.bV5Compression = BI_BITFIELDS;
+    header.bV5RedMask = 0x00FF0000U;
+    header.bV5GreenMask = 0x0000FF00U;
+    header.bV5BlueMask = 0x000000FFU;
+    header.bV5AlphaMask = 0xFF000000U;
 
     void* bits = nullptr;
-    HDC dc = GetDC(nullptr);
-    HBITMAP color_bm = CreateDIBSection(dc, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS, &bits, nullptr, 0);
-    ReleaseDC(nullptr, dc);
-    if (!color_bm) {
+    HDC screen = GetDC(nullptr);
+    HBITMAP color = CreateDIBSection(screen, reinterpret_cast<BITMAPINFO*>(&header), DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, screen);
+    if (color == nullptr) {
         return;
     }
-    auto* dst = static_cast<uint8_t*>(bits);
-    const uint32_t px_count = width * height;
-    for (uint32_t i = 0; i < px_count; ++i) {
-        dst[i * 4 + 0] = rgba_pixels[i * 4 + 2];  // B
-        dst[i * 4 + 1] = rgba_pixels[i * 4 + 1];  // G
-        dst[i * 4 + 2] = rgba_pixels[i * 4 + 0];  // R
-        dst[i * 4 + 3] = rgba_pixels[i * 4 + 3];  // A
+    auto* target = static_cast<uint8_t*>(bits);
+    for (std::size_t i = 0; i < rgba.size(); i += 4U) {
+        target[i + 0U] = rgba[i + 2U];
+        target[i + 1U] = rgba[i + 1U];
+        target[i + 2U] = rgba[i + 0U];
+        target[i + 3U] = rgba[i + 3U];
     }
-    HBITMAP mask_bm = CreateBitmap(static_cast<int>(width), static_cast<int>(height), 1, 1, nullptr);
-    ICONINFO ii{};
-    ii.fIcon = TRUE;
-    ii.hbmColor = color_bm;
-    ii.hbmMask = mask_bm;
-    HICON icon = CreateIconIndirect(&ii);
-    DeleteObject(color_bm);
-    DeleteObject(mask_bm);
-    if (!icon) {
+    HBITMAP mask = CreateBitmap(static_cast<int>(width), static_cast<int>(height), 1, 1, nullptr);
+    ICONINFO info{};
+    info.fIcon = TRUE;
+    info.hbmColor = color;
+    info.hbmMask = mask;
+    HICON icon = CreateIconIndirect(&info);
+    DeleteObject(color);
+    DeleteObject(mask);
+    if (icon == nullptr) {
         return;
     }
     SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
     SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
-    DestroyIcon(icon);
+    if (icon_ != nullptr) {
+        DestroyIcon(icon_);
+    }
+    icon_ = icon;
+}
+
+void Win32NativeWindow::minimize() {
+    if (IsWindowVisible(hwnd_) != 0) {
+        ShowWindow(hwnd_, SW_MINIMIZE);
+    }
+}
+
+void Win32NativeWindow::restore() {
+    ShowWindow(hwnd_, SW_RESTORE);
+}
+
+void Win32NativeWindow::activate() {
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Getters
+// -------------------------------------------------------------------------------------------------
+
+DWORD Win32NativeWindow::style() const noexcept {
+    return static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
+}
+
+DWORD Win32NativeWindow::extendedStyle() const noexcept {
+    return static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
+}
+
+void Win32NativeWindow::setStyle(DWORD window_style) const noexcept {
+    SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(window_style));
+}
+
+SIZE Win32NativeWindow::frameSize(uint32_t width, uint32_t height) const noexcept {
+    RECT rect{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+    Win32Platform::frameFromClient(rect, style(), extendedStyle(), Win32Platform::dpiOf(hwnd_));
+    return {rect.right - rect.left, rect.bottom - rect.top};
+}
+
+NativeWindowHandle Win32NativeWindow::nativeHandle() const {
+    NativeWindowHandle handle{};
+    handle.api = WindowAPI::eWin32Window;
+    handle.hwnd = hwnd_;
+    return handle;
 }
 
 }  // namespace vne::xwin

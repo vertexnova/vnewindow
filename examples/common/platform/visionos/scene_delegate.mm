@@ -47,8 +47,8 @@ std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
         return;
     }
 
-    // Adopt the UIWindow created by UIKitWindow (already bound to a UIWindowScene).
-    vne::xwin::IWindow* xwin_window = _runner->window();
+    // Adopt the UIWindow created by the window library (already bound to a UIWindowScene).
+    vne::xwin::Window* xwin_window = _runner->window();
     if (xwin_window) {
         vne::xwin::NativeWindowHandle handle = xwin_window->getNativeHandle();
         UIWindow* window = (__bridge UIWindow*)handle.ui_window;

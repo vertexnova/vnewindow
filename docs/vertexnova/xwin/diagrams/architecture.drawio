@@ -34,7 +34,7 @@
                 <mxCell id="b2-label" value="Host&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;owns windows&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#00838f;strokeColor=#00838f;fontColor=#ffffff;fontStyle=1;fontSize=12;align=center;verticalAlign=middle;" parent="1" vertex="1">
                     <mxGeometry x="24" y="248" width="168" height="96" as="geometry"/>
                 </mxCell>
-                <mxCell id="b2-c0" value="IWindowManager&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;openWindow / processEvents / findWindow&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#00838f;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#006064;" parent="1" vertex="1">
+                <mxCell id="b2-c0" value="WindowManager&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;openWindow / processEvents / findWindow&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#00838f;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#006064;" parent="1" vertex="1">
                     <mxGeometry x="216" y="270" width="416" height="52" as="geometry"/>
                 </mxCell>
                 <mxCell id="b2-c1" value="lifecycle&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;supportsMultipleWindows / notifyApplicationLifecycle&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#00838f;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#006064;" parent="1" vertex="1">
@@ -46,7 +46,7 @@
                 <mxCell id="b3-label" value="Surfaces&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;one OS window&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#2e7d32;strokeColor=#2e7d32;fontColor=#ffffff;fontStyle=1;fontSize=12;align=center;verticalAlign=middle;" parent="1" vertex="1">
                     <mxGeometry x="24" y="352" width="168" height="96" as="geometry"/>
                 </mxCell>
-                <mxCell id="b3-c0" value="IWindow&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;getId / getNativeHandle / resize / close&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2e7d32;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#1b5e20;" parent="1" vertex="1">
+                <mxCell id="b3-c0" value="Window&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;getId / getNativeHandle / resize / close&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2e7d32;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#1b5e20;" parent="1" vertex="1">
                     <mxGeometry x="216" y="374" width="274" height="52" as="geometry"/>
                 </mxCell>
                 <mxCell id="b3-c1" value="WindowDescriptor&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;size / enable_events / platform_data&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2e7d32;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#1b5e20;" parent="1" vertex="1">

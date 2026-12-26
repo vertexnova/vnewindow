@@ -69,6 +69,9 @@ on:
       codecov_token:
         description: "Codecov upload token (when enable_coverage is true)"
         required: false
+      REPO_ACCESS_TOKEN:
+        description: "Token with read access to private submodules (vneevents)"
+        required: false
 
 permissions:
   contents: read
@@ -86,6 +89,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
 
       - name: Select Xcode 26 (macOS)
         if: runner.os == 'macOS'
@@ -134,7 +138,7 @@ jobs:
           EXTRA_APT: ${{ inputs.linux_extra_apt_packages }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y build-essential cmake libx11-dev ${EXTRA_APT}
+          sudo apt-get install -y build-essential cmake libx11-dev libxext-dev libxrandr-dev ${EXTRA_APT}
 
       - name: Install lcov (coverage builds only)
         if: runner.os == 'Linux' && inputs.enable_coverage
@@ -144,6 +148,12 @@ jobs:
         if: inputs.enable_coverage
         shell: bash
         run: rm -rf ${{ env.BUILD_DIR }}
+
+      # The generator is cached with the build tree; a runner image with a newer Visual Studio rejects it.
+      - name: Remove stale CMakeCache (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: rm -f "$BUILD_DIR/CMakeCache.txt"
 
       - name: Configure CMake
         shell: bash
@@ -278,18 +288,24 @@ jobs:
 
       - name: Generate lcov coverage report
         if: runner.os == 'Linux' && inputs.enable_coverage
+        # GCC 14+/gcov 15 report function end lines that lcov 2.x flags as "inconsistent" (seen on
+        # GoogleTest TEST bodies, which are removed below anyway), and unexecuted blocks on lines with
+        # hits inside libstdc++ headers. Neither affects the coverage numbers of vne::xwin itself.
         run: |
+          LCOV_IGNORE="mismatch,unused,empty,inconsistent"
+          # Third-party and vne dependencies are left out of the capture, so only vne::xwin is reported.
           lcov --capture --directory "$BUILD_DIR" --output-file coverage.info \
-            --ignore-errors mismatch,unused,empty
+            --exclude '*/deps/external/*' --exclude '*/deps/internal/*' --exclude '/usr/*' \
+            --rc geninfo_unexecuted_blocks=1 --ignore-errors "$LCOV_IGNORE"
           lcov --remove coverage.info \
             '/usr/*' '*/tests/*' '*/examples/*' '*/deps/external/*' '*/deps/internal/*' \
             '*/_deps/*' '*/googletest/*' '*/googlemock/*' \
-            --output-file coverage.info --ignore-errors mismatch,unused
-          lcov --list coverage.info --ignore-errors mismatch,unused
+            --output-file coverage.info --ignore-errors "$LCOV_IGNORE"
+          lcov --list coverage.info --ignore-errors "$LCOV_IGNORE"
 
       - name: Generate HTML coverage report
         if: runner.os == 'Linux' && inputs.enable_coverage
-        run: genhtml coverage.info --output-directory coverage-html
+        run: genhtml coverage.info --output-directory coverage-html --ignore-errors inconsistent,unused
 
       - name: Upload coverage HTML
         if: runner.os == 'Linux' && inputs.enable_coverage

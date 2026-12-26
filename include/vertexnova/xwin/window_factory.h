@@ -10,7 +10,7 @@
  * ----------------------------------------------------------------------
  */
 
-/** @file window_factory.h Entry points to construct IWindowManager for a build and platform. */
+/** @file window_factory.h Entry point: creates a connected WindowManager. */
 
 #include "vertexnova/xwin/window_manager.h"
 #include "vertexnova/xwin/xwin_export.h"
@@ -18,32 +18,40 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace vne::xwin {
 
-/**
- * @brief Selects and constructs an IWindowManager for the requested or default WindowAPI.
- */
 class VNE_XWIN_API WindowFactory {
    public:
-    [[nodiscard]] static std::shared_ptr<IWindowManager> createWindowManager(WindowAPI window_api);
-    [[nodiscard]] static std::shared_ptr<IWindowManager> createWindowManager(WindowAPI window_api,
-                                                                             const std::string& properties);
-    [[nodiscard]] static std::shared_ptr<IWindowManager> createWindowManager();
+    /**
+     * @brief Connects to the given window system.
+     *
+     * The manager is ready to use. There is no fallback to another window system: if this one
+     * cannot be used the result is nullptr and getLastError() says why.
+     */
+    [[nodiscard]] static std::shared_ptr<WindowManager> createWindowManager(WindowAPI window_api);
+    /** @brief Same, with getDefaultWindowAPI(). */
+    [[nodiscard]] static std::shared_ptr<WindowManager> createWindowManager();
 
-   private:
-    [[nodiscard]] static WindowAPI getBestWindowAPIForPlatform();
-    [[nodiscard]] static bool isWindowAPISupported(WindowAPI window_api);
-    [[nodiscard]] static std::string getSupportedWindowAPIs();
-    [[nodiscard]] static std::string getWindowAPIInfo(WindowAPI window_api);
-    [[nodiscard]] static std::string getWindowAPICapabilities(WindowAPI window_api);
+    /**
+     * @brief The window system this process should use.
+     *
+     * One per platform, except on Linux: Wayland when WAYLAND_DISPLAY is set and the backend is
+     * built in, otherwise X11. eNullWindow only if nothing else was built in.
+     */
+    [[nodiscard]] static WindowAPI getDefaultWindowAPI();
+    /** @brief Window systems compiled into this library. */
+    [[nodiscard]] static std::vector<WindowAPI> getAvailableWindowAPIs();
 
-   public:
     [[nodiscard]] static std::string getVersion();
     [[nodiscard]] static std::string getBuildInfo();
-    [[nodiscard]] static bool isAvailable();
+
+    /** @brief Why the last createWindowManager() or openWindow() on this thread failed; empty if it did not. */
     [[nodiscard]] static std::string getLastError();
-    static void clearLastError();
 };
+
+/** @brief Enumerator name, e.g. "eX11Window". */
+[[nodiscard]] VNE_XWIN_API const char* toString(WindowAPI window_api) noexcept;
 
 }  // namespace vne::xwin

@@ -13,7 +13,8 @@
 #   Tier 2 - binary consumers: download .tar.gz from GitHub Releases.
 # Repo Settings required (one-time):
 #   Settings -> General -> Pull Requests -> "Allow auto-merge" - ON
-#   REPO_ACCESS_TOKEN (optional): use for higher limits; else github.token is used.
+#   REPO_ACCESS_TOKEN: token with read access to the private vneevents submodule; also used
+#   for the Release PR and its auto-merge. Falls back to github.token.
 #
 # Autodoc:   yes
 # ----------------------------------------------------------------------
@@ -116,10 +117,11 @@ jobs:
           # built from the same tree that release-please tagged.
           ref: ${{ needs.release-please.outputs.tag_name }}
           submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y build-essential cmake
+        run: sudo apt-get update -qq && sudo apt-get install -y build-essential cmake libx11-dev libxext-dev libxrandr-dev
 
       - name: Configure CMake
         shell: bash

@@ -1,8 +1,4 @@
 #pragma once
-/*
- * UIKit views are main-thread only. UIKitWindow owns a UIWindow + content view
- * when no host window is supplied; hosts can adopt handle.ui_window instead.
- */
 /* ---------------------------------------------------------------------
  * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
  * Licensed under the Apache License, Version 2.0 (the "License")
@@ -14,77 +10,52 @@
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window.h"
-#include "event_emitter.h"
+/** @file uikit_window.h One UIWindow. Plain C++, so that the objects are held as bridge pointers. */
 
-#include <vertexnova/events/types.h>
+#include "common/native_window.h"
 
-#include <cstdint>
 #include <string>
 
 namespace vne::xwin {
 
-class UIKitWindowManager;
+class WindowController;
 
-class UIKitWindow final : public IWindow {
+/**
+ * @brief A UIWindow whose root view is the render surface (CAMetalLayer), sized by UIKit.
+ *
+ * Hosts may adopt handle.ui_window into their scene delegate.
+ */
+class UIKitNativeWindow final : public INativeWindow {
    public:
-    UIKitWindow();
-    ~UIKitWindow() override;
+    explicit UIKitNativeWindow(WindowController& controller) noexcept;
+    ~UIKitNativeWindow() override;
 
-    void setEventOwner(UIKitWindowManager* owner);
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override;
+    void hide() override {}
 
-    /** Adopts the scene/window size. descriptor.size is a hint and is overwritten. */
-    void initialize(const WindowDescriptor& descriptor) override;
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setWindowLimits(const WindowLimits& limits) override;
-    void setCursor(WindowCursor cursor) override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    /** No-op: UIKit sizes the root Metal view to the window; a caller size cannot hold. */
-    void resize(uint32_t width, uint32_t height) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
+    void setTitle(const std::string& /*utf8_title*/) override {}
+    void setMode(WindowMode /*mode*/, uint32_t /*monitor*/) override {}
+    void setPosition(int32_t /*x*/, int32_t /*y*/) override {}
+    void setSize(uint32_t /*width*/, uint32_t /*height*/) override {}
+    void setLimits(const WindowLimits& /*limits*/) override {}
+    void setResizable(bool /*enabled*/) override {}
+    void setAlwaysOnTop(bool /*enabled*/) override {}
+    void setCursor(WindowCursor /*cursor*/) override {}
+    void setIcon(std::span<const uint8_t> /*rgba*/, uint32_t /*width*/, uint32_t /*height*/) override {}
+    void minimize() override {}
+    void restore() override {}
 
-    // Called from VneXWinUIView
-    void handleTouch(uint32_t touch_id, double x, double y, TouchPhase phase, uint8_t modifiers);
-    // Indirect pointer (mouse / trackpad) and scroll wheel, so a mouse drives the desktop
-    // camera bindings (left = orbit, right = pan, scroll = zoom) on iOS / iPadOS.
-    void handleMouseButton(vne::events::MouseButton button, bool pressed, double x, double y, uint8_t modifiers);
-    void handleMouseMove(double x, double y, uint8_t modifiers);
-    void handleMouseScroll(double x_offset, double y_offset, double x, double y, uint8_t modifiers);
-    void handleWindowResize(uint32_t width, uint32_t height);
-    void handleWindowFocus(bool focused);
-    void handleWindowDpiChanged(float scale);
-    void handleWindowSafeAreaChanged(float top, float left, float bottom, float right);
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
 
-    [[nodiscard]] const WindowInputMapping* inputMapping() const noexcept { return desc_.input_mapping.get(); }
+    // Used by the UIKit view
+    [[nodiscard]] WindowController& controller() const noexcept { return controller_; }
 
    private:
-    void destroyNative();
-
-    const vne::events::WindowId id_ = IWindow::nextId();
-    UIKitWindowManager* owner_ = nullptr;
-    WindowDescriptor desc_{};
-    bool open_ = false;
+    WindowController& controller_;
     void* ui_view_ = nullptr;
     void* ui_window_ = nullptr;
-
-    // Declared last: binds to desc_ by reference.
-    EventEmitter events_{this, desc_};
 };
 
 }  // namespace vne::xwin

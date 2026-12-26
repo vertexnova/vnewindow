@@ -20,11 +20,12 @@
 
 #include "common/example_base.h"
 #include "common/logging_guard.h"
+#include "common/window_painter.h"
 
 #include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_manager.h"
 
-#include <cstddef>
+#include <chrono>
 #include <memory>
 
 namespace vne::xwin::examples {
@@ -36,6 +37,8 @@ class ExampleRunner {
 
     ExampleRunner(const ExampleRunner&) = delete;
     ExampleRunner& operator=(const ExampleRunner&) = delete;
+    ExampleRunner(ExampleRunner&&) = delete;
+    ExampleRunner& operator=(ExampleRunner&&) = delete;
 
     /**
      * Create window manager, open window, register listeners, call onInit().
@@ -44,10 +47,7 @@ class ExampleRunner {
     [[nodiscard]] bool initialize();
 
     /** Optional host-native data forwarded into WindowDescriptor::platform_data (e.g. UIWindowScene*). */
-    void setPlatformData(void* data, std::size_t size = sizeof(void*)) noexcept {
-        platform_data_ = data;
-        platform_data_size_ = (data != nullptr) ? size : 0U;
-    }
+    void setPlatformData(void* data) noexcept { platform_data_ = data; }
 
     /**
      * Execute one frame: processEvents -> onFrame(dt) -> return running state.
@@ -57,7 +57,7 @@ class ExampleRunner {
     [[nodiscard]] bool tick();
 
     /**
-     * Call onShutdown(), destroy the window and shut down the manager.
+     * Call onShutdown() while the windows still exist, then shut down the manager.
      * Safe to call multiple times.
      */
     void shutdown();
@@ -69,17 +69,20 @@ class ExampleRunner {
     [[nodiscard]] int run();
 
     // Accessors for platform entry points (e.g. iOS AppDelegate)
-    [[nodiscard]] IWindow* window() const noexcept { return window_.get(); }
-    [[nodiscard]] IWindowManager* windowManager() const noexcept { return manager_.get(); }
+    [[nodiscard]] Window* window() const noexcept { return window_.get(); }
+    [[nodiscard]] WindowManager* windowManager() const noexcept { return manager_.get(); }
 
    private:
+    using Clock = std::chrono::steady_clock;
+
     void onCloseRequest();
 
     std::unique_ptr<ExampleBase> example_;
     LoggingGuard logging_guard_;
 
-    std::shared_ptr<IWindowManager> manager_;
-    std::shared_ptr<IWindow> window_;
+    std::shared_ptr<WindowManager> manager_;
+    std::shared_ptr<Window> window_;
+    std::unique_ptr<WindowPainter> painter_;  ///< For examples that do not draw
 
     // Event listener (inner class defined in .cpp)
     class RunnerListener;
@@ -87,9 +90,10 @@ class ExampleRunner {
 
     bool is_initialized_ = false;
     bool is_running_ = false;
-    double last_time_ = 0.0;
+    bool is_example_started_ = false;
+    bool should_cap_frame_rate_ = true;
+    Clock::time_point last_time_;
     void* platform_data_ = nullptr;
-    std::size_t platform_data_size_ = 0U;
 };
 
 }  // namespace vne::xwin::examples

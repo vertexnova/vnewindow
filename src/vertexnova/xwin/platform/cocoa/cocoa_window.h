@@ -10,90 +10,83 @@
  * ----------------------------------------------------------------------
  */
 
-/** @file cocoa_window.h Cocoa IWindow. Main-thread-only AppKit; caller should drive NSApplication. */
+/** @file cocoa_window.h One NSWindow. Plain C++, so that the objects are held as bridge pointers. */
 
-#include "vertexnova/xwin/window.h"
+#include "common/native_window.h"
 
-#include "event_emitter.h"
-
-#include <vertexnova/events/types.h>
-
+#include <array>
+#include <cstdint>
 #include <string>
 
 namespace vne::xwin {
 
-class CocoaWindowManager;
+class WindowController;
 
-class CocoaWindow final : public IWindow {
+class CocoaNativeWindow final : public INativeWindow {
    public:
-    CocoaWindow();
-    ~CocoaWindow() override;
+    explicit CocoaNativeWindow(WindowController& controller) noexcept;
+    ~CocoaNativeWindow() override;
 
-    void setEventOwner(CocoaWindowManager* owner);
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override;
+    void hide() override;
 
-    void initialize(const WindowDescriptor& descriptor) override;
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    void resize(uint32_t width, uint32_t height) override;
-    void setWindowLimits(const WindowLimits& limits) override;
+    void setTitle(const std::string& utf8_title) override;
+    void setMode(WindowMode mode, uint32_t monitor) override;
+    void setPosition(int32_t x, int32_t y) override;
+    void setSize(uint32_t width, uint32_t height) override;
+    void setLimits(const WindowLimits& limits) override;
+    void setResizable(bool enabled) override;
+    void setAlwaysOnTop(bool enabled) override;
     void setCursor(WindowCursor cursor) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
+    void setIcon(std::span<const uint8_t> /*rgba*/, uint32_t /*width*/, uint32_t /*height*/) override {}
+    void minimize() override;
+    void restore() override;
 
-    // Called from ObjC helper classes
-    void handleKeyDown(vne::events::KeyCode key, uint8_t mods, bool repeat);
-    void handleKeyUp(vne::events::KeyCode key, uint8_t mods);
-    void handleMouseButton(vne::events::MouseButton button, bool pressed, double x, double y, uint8_t mods);
-    void handleMouseMove(double x, double y, uint8_t mods);
-    void handleMouseScroll(float dx, float dy, double x, double y, uint8_t mods);
-    void handleTextInput(const char* utf8_text);
-    void handleWindowClose();
-    void handleWindowResize(uint32_t w, uint32_t h);
-    /// Inside AppKit's live-resize tracking loop: run WindowDescriptor::on_live_resize, if set.
-    void handleLiveResizeTick();
-    void handleWindowFocus(bool focused);
-    void handleWindowMinimize();
-    void handleWindowRestore();
-    void handleWindowMove(int32_t x, int32_t y);
-    void handleWindowDpiChanged();
-    void setFullscreenState(bool fs);
-    /** Re-points the window's first responder at our view after AppKit rebuilds or reparents it. */
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
+
+    // Used by CocoaPlatform and by the AppKit view and window delegate
+    void activate();
+    [[nodiscard]] WindowController& controller() const noexcept { return controller_; }
+    [[nodiscard]] WindowCursor cursor() const noexcept { return cursor_; }
+    void reportGeometry();
+    void reportPosition();
+    void focusChanged(bool focused);
+    void fullscreenChanged(bool fullscreen);
+    /** @brief AppKit gave up on a transition; the window stays in the mode it was in. */
+    void fullscreenFailed();
+    /** @brief Where the pointer is, in view coordinates; a disabled pointer only reports movement. */
+    void pointer(double x, double y, double delta_x, double delta_y, double& out_x, double& out_y);
+    /** @brief Re-points the first responder at our view after AppKit rebuilds or reparents it. */
     void reassertInputRouting();
 
-    [[nodiscard]] const WindowInputMapping* inputMapping() const noexcept { return desc_.input_mapping.get(); }
-
-    [[nodiscard]] std::string getClipboardText() const override;
-    void setClipboardText(const std::string& text) override;
-
    private:
-    void destroyNative();
+    void cover(uint32_t monitor);
+    void uncover();
+    void applyMode(WindowMode mode, uint32_t monitor);
+    void updateCursorAssociation();
 
-    const vne::events::WindowId id_ = IWindow::nextId();
-    CocoaWindowManager* owner_ = nullptr;
-    WindowDescriptor desc_{};
-    bool open_ = false;
-    bool fullscreen_ = false;
+    WindowController& controller_;
     void* ns_window_ = nullptr;
     void* ns_view_ = nullptr;
     void* ns_delegate_ = nullptr;
-
-    // Declared last: binds to desc_ by reference, so desc_ must already be a live member.
-    EventEmitter events_{this, desc_};
+    WindowCursor cursor_ = WindowCursor::eNormal;
+    bool should_focus_on_show_ = true;
+    bool is_key_ = false;
+    bool is_pointer_locked_ = false;
+    double pointer_x_ = 0.0;
+    double pointer_y_ = 0.0;
+    /** Borderless: the frame to go back to is saved. */
+    bool is_covering_ = false;
+    uint64_t saved_style_ = 0;
+    std::array<double, 4> saved_frame_{};
+    bool is_fullscreen_ = false;
+    bool is_transitioning_ = false;  ///< AppKit ignores toggles while it animates
+    /** A mode that waits for the window to be shown, or for fullscreen to finish changing. */
+    bool has_pending_mode_ = false;
+    WindowMode pending_mode_ = WindowMode::eWindowed;
+    uint32_t pending_monitor_ = kCurrentMonitor;
 };
 
 }  // namespace vne::xwin

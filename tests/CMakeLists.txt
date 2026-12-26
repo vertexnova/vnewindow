@@ -48,6 +48,7 @@ endif()
 # Test sources
 #==============================================================================
 set(TEST_SOURCES
+    input_mapping_test.cpp
     window_factory_test.cpp
     null_window_test.cpp
     null_window_manager_test.cpp
@@ -57,7 +58,19 @@ set(TEST_SOURCES
 #==============================================================================
 # Build test executable
 #==============================================================================
+# Real-backend tests: added only when the backend is compiled into vnexwin.
+get_target_property(_vnexwin_defs vnexwin COMPILE_DEFINITIONS)
+if("VNE_XWIN_HAS_X11=1" IN_LIST _vnexwin_defs)
+    find_package(X11 REQUIRED)
+    list(APPEND TEST_SOURCES x11_window_manager_test.cpp)
+endif()
+
 add_executable(vnexwin_tests ${TEST_SOURCES})
+
+if("VNE_XWIN_HAS_X11=1" IN_LIST _vnexwin_defs)
+    target_link_libraries(vnexwin_tests PRIVATE ${X11_LIBRARIES})
+    target_include_directories(vnexwin_tests PRIVATE ${X11_INCLUDE_DIR})
+endif()
 
 if(IOS)
     # iOS simulator install requires a bundle identifier for app targets.

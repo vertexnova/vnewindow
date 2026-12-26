@@ -10,8 +10,7 @@
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window.h"
-#include "event_emitter.h"
+#include "common/native_window.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -22,80 +21,71 @@
 
 namespace vne::xwin {
 
-class Win32WindowManager;
+class Win32Platform;
+class WindowController;
 
-class Win32Window final : public IWindow {
+/** @brief One HWND. */
+class Win32NativeWindow final : public INativeWindow {
    public:
-    Win32Window();
-    ~Win32Window() override;
+    Win32NativeWindow(WindowController& controller, Win32Platform& platform) noexcept;
+    ~Win32NativeWindow() override;
 
-    void initialize(const WindowDescriptor& descriptor) override;
-    /**
-     * @brief Drains this window's share of the native queue.
-     *
-     * Not part of IWindow: only the backends whose manager pumps per-window need it, and
-     * exposing it publicly invited callers to drain a shared queue once per window.
-     * Called by Win32WindowManager::processEvents().
-     */
-    void pollEvents();
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setWindowLimits(const WindowLimits& limits) override;
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override;
+    void hide() override;
+
+    void setTitle(const std::string& utf8_title) override;
+    void setMode(WindowMode mode, uint32_t monitor) override;
+    void setPosition(int32_t x, int32_t y) override;
+    void setSize(uint32_t width, uint32_t height) override;
+    void setLimits(const WindowLimits& limits) override;
+    void setResizable(bool enabled) override;
+    void setAlwaysOnTop(bool enabled) override;
     void setCursor(WindowCursor cursor) override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    void resize(uint32_t width, uint32_t height) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
-    [[nodiscard]] std::string getClipboardText() const override;
-    void setClipboardText(const std::string& text) override;
-    void setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height) override;
+    void setIcon(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) override;
+    void minimize() override;
+    void restore() override;
 
-    /** @brief Associates this window with its manager. */
-    void setEventOwner(Win32WindowManager* owner);
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
 
-    LRESULT handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    // Used by Win32Platform
+    static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+    void activate();
 
    private:
-    static LRESULT CALLBACK staticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
-    /// Inside the size/move modal loop: run WindowDescriptor::on_live_resize, if set.
-    void handleLiveResizeTick();
-    void createWindow(const WindowDescriptor& descriptor);
-    void destroyWindow();
+    LRESULT handleMessage(UINT message, WPARAM wparam, LPARAM lparam);
+    void handleKey(UINT message, WPARAM wparam, LPARAM lparam);
+    void handleButton(UINT message, WPARAM wparam, LPARAM lparam);
+    void handleWheel(UINT message, WPARAM wparam, LPARAM lparam);
+    void handleChar(wchar_t character);
+    void handleSize(WPARAM kind);
+    void reportGeometry();
+    void reportPosition();
+    void updateCursorClip() const;
+    [[nodiscard]] uint8_t modifiers() const;
+    [[nodiscard]] DWORD style() const noexcept;
+    [[nodiscard]] DWORD extendedStyle() const noexcept;
+    void setStyle(DWORD style) const noexcept;
+    /** @brief The frame that gives a client area of this size on the window's current monitor. */
+    [[nodiscard]] SIZE frameSize(uint32_t width, uint32_t height) const noexcept;
+    void cover(uint32_t monitor);
+    void uncover();
 
-    const vne::events::WindowId id_ = IWindow::nextId();
+    WindowController& controller_;
+    Win32Platform& platform_;
     HWND hwnd_ = nullptr;
-    Win32WindowManager* owner_ = nullptr;
-    WindowDescriptor desc_{};
-    bool open_ = false;
-    /** Tracks WM_SIZE minimize state, so the next non-minimized WM_SIZE can emit a restore. */
-    bool minimized_ = false;
-    /** True between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE (resize or title-bar move). */
-    bool in_size_move_ = false;
-    bool fullscreen_ = false;
-    WindowMode mode_ = WindowMode::eWindowed;
-    WindowMode windowed_mode_before_fullscreen_ = WindowMode::eWindowed;
-
-    // Saved pre-fullscreen state
+    HICON icon_ = nullptr;  ///< WM_SETICON does not copy, so the window owns it while in use
+    WindowLimits limits_{};
+    WindowCursor cursor_ = WindowCursor::eNormal;
+    /** Fullscreen or borderless: the window covers a monitor and its frame is saved. */
+    bool is_covering_ = false;
     DWORD saved_style_ = 0;
-    RECT saved_rect_ = {};
-    wchar_t pending_high_surrogate_ = 0;
-
-    // Declared last: binds to desc_ by reference.
-    EventEmitter events_{this, desc_};
+    WINDOWPLACEMENT saved_placement_{};
+    int show_command_ = SW_SHOWNORMAL;  ///< How show() brings the window up for the first time
+    bool is_in_size_move_ = false;
+    unsigned int held_buttons_ = 0;  ///< Bit per button, for mouse capture
+    wchar_t high_surrogate_ = 0;
 };
 
 }  // namespace vne::xwin

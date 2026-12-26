@@ -10,91 +10,88 @@
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window.h"
-#include "event_emitter.h"
+#include "common/native_window.h"
 
 #include <X11/Xlib.h>
 
-#include <array>
+#include <cstdint>
+#include <span>
 #include <string>
 
 namespace vne::xwin {
-inline constexpr size_t kMaxX11Keycodes = 256;
 
-class X11WindowManager;
+class WindowController;
+class X11Platform;
 
-class X11Window final : public IWindow {
+/** @brief One Xlib window, managed through ICCCM and EWMH requests to the window manager. */
+class X11NativeWindow final : public INativeWindow {
    public:
-    X11Window();
-    ~X11Window() override;
+    X11NativeWindow(WindowController& controller, X11Platform& platform) noexcept;
+    ~X11NativeWindow() override;
 
-    void setEventOwner(X11WindowManager* owner);
-    void setDisplay(Display* display, int screen, ::Window root, void* xcb_connection);
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override;
+    void hide() override;
 
-    void initialize(const WindowDescriptor& descriptor) override;
-    /**
-     * @brief Drains this window's share of the native queue.
-     *
-     * Not part of IWindow: only the backends whose manager pumps per-window need it, and
-     * exposing it publicly invited callers to drain a shared queue once per window.
-     * Called by X11WindowManager::processEvents().
-     */
-    void pollEvents();
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setWindowLimits(const WindowLimits& limits) override;
+    void setTitle(const std::string& utf8_title) override;
+    void setMode(WindowMode mode, uint32_t monitor) override;
+    void setPosition(int32_t x, int32_t y) override;
+    void setSize(uint32_t width, uint32_t height) override;
+    void setLimits(const WindowLimits& limits) override;
+    void setResizable(bool enabled) override;
+    void setAlwaysOnTop(bool enabled) override;
     void setCursor(WindowCursor cursor) override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    void resize(uint32_t width, uint32_t height) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] uint32_t getFramebufferWidth() const noexcept override;
-    [[nodiscard]] uint32_t getFramebufferHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
-    [[nodiscard]] std::string getClipboardText() const override;
-    void setClipboardText(const std::string& text) override;
-    void setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height) override;
+    void setIcon(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) override;
+    void minimize() override;
+    void restore() override;
+
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
+
+    // Used by X11Platform
+    void handleEvent(XEvent& event);
+    void scaleChanged();
+    /** Answers the window manager's pending _NET_WM_SYNC_REQUEST, once the new size was drawn. */
+    void acknowledgeResize();
+    void activate();
 
    private:
-    void destroyNativeWindow();
-    [[nodiscard]] bool isIconified() const;
-    void sendEwmhStateClientMessage(bool add, Atom atom1, Atom atom2 = 0);
-    void handleSelectionRequest(const XSelectionRequestEvent& req);
+    void handleKey(XKeyEvent& event, bool pressed);
+    void handleButton(const XButtonEvent& event, bool pressed);
+    void handleFocus(const XFocusChangeEvent& event, bool focused);
+    void readState();
+    void readPosition();
+    void changeState(bool add, Atom first, Atom second = 0);
+    void updateSizeHints(uint32_t width, uint32_t height);
+    void updateSizeHints();
+    void createSyncCounter();
+    void setDecorated(bool decorated);
+    void grabPointer(bool grab);
 
-    Display* display_ = nullptr;
-    int screen_ = 0;
-    ::Window root_ = 0;
+    WindowController& controller_;
+    X11Platform& platform_;
     ::Window window_ = 0;
-    void* xcb_connection_ = nullptr;
-    const vne::events::WindowId id_ = IWindow::nextId();
-    X11WindowManager* owner_ = nullptr;
-    WindowDescriptor desc_{};
-    bool open_ = false;
-    bool fullscreen_ = false;
-    bool minimized_ = false;
-    Atom wm_delete_ = 0;
-    Atom net_wm_name_ = 0;
-    Atom utf8_string_ = 0;
-    Cursor blank_cursor_ = None;
-    mutable std::string clipboard_text_;  ///< text we own as selection owner
-    /** Physical keycodes currently held (for KeyPress repeat detection). */
-    std::array<bool, kMaxX11Keycodes> keycode_down_{};
-
-    // Declared last: binds to desc_ by reference.
-    EventEmitter events_{this, desc_};
+    Colormap colormap_ = 0;
+    Cursor blank_cursor_ = 0;
+    /** _NET_WM_SYNC_REQUEST: the counter, the value asked for, and whether its size has arrived. */
+    XID sync_counter_ = 0;
+    uint32_t sync_value_low_ = 0;
+    int32_t sync_value_high_ = 0;
+    bool is_sync_requested_ = false;
+    bool has_sync_size_ = false;
+    bool is_mapped_ = false;
+    bool should_focus_on_show_ = true;
+    bool has_position_ = false;
+    bool should_grab_pointer_ = false;
+    /** Requested modes; the window manager's answer arrives as a property change. */
+    bool is_fullscreen_ = false;
+    bool is_maximized_ = false;
+    WindowMode cover_mode_ = WindowMode::eFullscreen;
+    bool is_observed_fullscreen_ = false;
+    bool is_observed_maximized_ = false;
+    /** Geometry to return to after covering another monitor. */
+    bool has_changed_monitor_ = false;
+    WindowPosition windowed_position_{};
 };
 
 }  // namespace vne::xwin

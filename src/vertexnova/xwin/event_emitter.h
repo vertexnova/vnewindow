@@ -22,14 +22,11 @@
 
 namespace vne::xwin {
 
-class IWindow;
-
 /**
  * @brief Translates one native event into exactly one vne::events event, plus the Input mirror.
  *
- * Each backend window owns one bridge, constructed with itself and its live descriptor. That is
- * the whole subscription model: there are no per-window callbacks and no manager-level callback,
- * so a backend makes exactly one call per native event and every consumer subscribes through
+ * Each WindowController owns one bridge. That is the whole subscription model: there are no per-window
+ * callbacks and no manager-level callback, so every consumer subscribes through
  * vne::events::EventManager.
  *
  * Two descriptor flags gate the two sinks, and this is the only place they are consulted:
@@ -37,19 +34,18 @@ class IWindow;
  *  - `enable_input`  mirrors the state into vne::events::Input for per-frame polling.
  *
  * Every emitted event is stamped with the owning window's id, so listeners can attribute it
- * without holding a raw IWindow pointer.
+ * without holding a pointer to the window.
  *
  * @warning Not thread-safe. Call from the thread that owns the native event loop.
  */
 class VNE_XWIN_API EventEmitter {
    public:
     /**
-     * @param window Owning window; must outlive the bridge. Used only for its id.
-     * @param descriptor The window's live descriptor. Held by reference because backends mutate
-     *        their copy as the window resizes, and the gating flags must stay current.
+     * @param window_id Id stamped on every event.
+     * @param descriptor The window's descriptor, for the two gating flags. Must outlive the bridge.
      */
-    EventEmitter(const IWindow* window, const WindowDescriptor& descriptor) noexcept
-        : window_(window)
+    EventEmitter(vne::events::WindowId window_id, const WindowDescriptor& descriptor) noexcept
+        : window_id_(window_id)
         , descriptor_(&descriptor) {}
 
     // -- Keyboard -----------------------------------------------------------
@@ -75,7 +71,7 @@ class VNE_XWIN_API EventEmitter {
      *
      * Unlike every other method here it consults no descriptor, so `enable_events` does not gate
      * it - that flag opts a *window* out of its own events, and this is not a window's event.
-     * Window managers call this from IWindowManager::notifyApplicationLifecycle.
+     * Window managers call this from WindowManager::notifyApplicationLifecycle.
      */
     static void applicationLifecycle(ApplicationLifecycle transition);
 
@@ -90,9 +86,9 @@ class VNE_XWIN_API EventEmitter {
     void windowSafeAreaChanged(float top, float left, float bottom, float right) const;
 
    private:
-    [[nodiscard]] vne::events::WindowId windowId() const noexcept;
+    [[nodiscard]] vne::events::WindowId windowId() const noexcept { return window_id_; }
 
-    const IWindow* window_;
+    vne::events::WindowId window_id_;
     const WindowDescriptor* descriptor_;
 };
 }  // namespace vne::xwin

@@ -104,7 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: false   # clang-format only reads src/ include/ - no deps needed
+          submodules: false   # clang-format only reads our own sources - no deps needed
 
       - name: Install clang-format-17
         # Pin to 17: the .clang-format file uses options removed in clang-format 18+
@@ -119,6 +119,7 @@ jobs:
         run: |
           DIRS=(src include)
           [[ -d tests ]] && DIRS+=(tests)
+          [[ -d examples ]] && DIRS+=(examples)
           find "${DIRS[@]}" \
             -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' -o -name '*.c' -o -name '*.mm' \) \
             -print0 \
@@ -202,6 +203,7 @@ jobs:
       warnings_as_errors: true
     secrets:
       codecov_token: ${{ secrets.CODECOV_TOKEN }}
+      REPO_ACCESS_TOKEN: ${{ secrets.REPO_ACCESS_TOKEN }}
 
   build-linux-clang:
     name: "Build+Test / Linux Clang"
@@ -297,6 +299,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
 
       - name: Install Emscripten
         uses: mymindstorm/setup-emscripten@v14
@@ -328,6 +331,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
 
       - name: Select Xcode 26 (iOS)
         uses: maxim-lobanov/setup-xcode@v1
@@ -386,6 +390,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
 
       - name: Setup Android NDK
         id: setup-ndk
@@ -454,6 +459,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
 
       # Restore the Clang Release/shared build cache written by build-linux-clang.
       # Same key as build-reusable.yml for linux-clang/Release/shared.
@@ -468,13 +474,13 @@ jobs:
             build-linux-clang-
 
       - name: Install clang and clang-tidy
-        # Match build-reusable Linux deps: cached configure expects X11 when libx11-dev was present.
+        # Match build-reusable Linux deps: cached configure expects X11, Xext and XRandR when present.
         # Wayland dev packages: same as build-linux-wayland so compile_commands.json includes Wayland TUs.
         # jq: derive file list from compile_commands (Linux build has no Cocoa/Win32/UIKit SDKs).
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y \
-            build-essential cmake clang clang-tidy libx11-dev jq \
+            build-essential cmake clang clang-tidy libx11-dev libxext-dev libxrandr-dev jq \
             pkg-config libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev
 
       - name: Configure CMake (refresh compile_commands)

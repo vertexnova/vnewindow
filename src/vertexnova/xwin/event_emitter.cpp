@@ -19,7 +19,6 @@
 #include "event_emitter.h"
 
 #include "vertexnova/xwin/input_mapping.h"
-#include "vertexnova/xwin/window.h"
 
 #include <vertexnova/events/events.h>
 
@@ -38,10 +37,6 @@ void push(ArgsT&&... args) {
 }
 
 }  // namespace
-
-vne::events::WindowId EventEmitter::windowId() const noexcept {
-    return window_ ? window_->getId() : vne::events::kInvalidWindowId;
-}
 
 // ---------------------------------------------------------------------------
 // Keyboard

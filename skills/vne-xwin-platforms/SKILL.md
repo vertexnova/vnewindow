@@ -10,8 +10,8 @@ description: >
 # vne::xwin Platform Backends
 
 vnewindow provides native window surfaces (`vne::xwin`) without GLFW. Rendering
-is external: `IWindow::swapBuffers()` may be a no-op when a GL/Metal/Vulkan
-context is owned by the RHI, not by this library.
+is external: the library creates no GL, Metal or Vulkan context and presents
+nothing.
 
 ## 1. Layout
 
@@ -19,6 +19,7 @@ context is owned by the RHI, not by this library.
 |------|------|
 | `include/vertexnova/xwin/` | Public C++ API |
 | `src/vertexnova/xwin/` | Shared types, factory, event emitter |
+| `src/vertexnova/xwin/common/` | Rules shared by all backends |
 | `src/vertexnova/xwin/platform/null/` | Headless backend for tests |
 | `.../platform/win32/` | Win32 |
 | `.../platform/cocoa/` | macOS AppKit (`.mm`) |
@@ -34,41 +35,51 @@ CMake backend toggles live in `src/vertexnova/xwin/CMakeLists.txt`
 
 ## 2. Public types
 
-- `IWindow` / `IWindowManager` are the interfaces; concrete classes stay in
-  `src/` and are not part of the installed API.
+- `Window` and `WindowManager` are concrete, `final`, non-virtual and pimpl.
+  Backend classes stay in `src/` and are not installed.
 - Construct managers with `WindowFactory`. Tests use `WindowAPI::eNullWindow`.
-- `NativeWindowHandle` fields are **non-owning**. Do not `release`/`DestroyWindow`
-  through the handle; the backend `IWindow` owns the native object.
-- Fill only the fields that match `handle.api`. Leave others defaulted (null / 0).
-- Input mapping converts native tokens to `vne::events` types
-  (`include/vertexnova/xwin/input_mapping.h`).
+- `NativeWindowHandle` fields are **non-owning**. Do not `release` or
+  `DestroyWindow` through the handle; the window owns the native object.
+- Fill only the fields that match `handle.api`. Leave others defaulted.
+- After January 2027 avoid breaking the public API: add methods and fields.
 
-## 3. Threading and lifecycle
+## 3. Backend shape
 
-- AppKit and UIKit: initialize, poll, and mutate windows on the thread that
-  owns the native event loop (typically main). Document exceptions on the method.
-- `IWindow::create()` already calls `initialize(descriptor)`. Do not initialize
-  twice unless a backend documents reinitialization.
-- On `ApplicationLifecycle::eLowMemory`, release caches; mobile hosts may kill
-  the process if ignored.
-- Multi-window is desktop-oriented. UIKit/Android/WASM often have one scene;
-  `IWindowManager` methods that cannot apply must return false / no-op, not crash.
+Each backend is two `final` classes, `XxxPlatform : INativePlatform` and
+`XxxNativeWindow : INativeWindow`, in `xxx_platform.*` and `xxx_window.*`.
 
-## 4. Events
+- Rules, state and events live in `WindowController` / `WindowRegistry`. A backend keeps
+  no second copy of window state; it reports facts (`controller.notifyResize`,
+  `notifyFocus`, `requestClose`, `dispatchKey`, `dispatchMouseMove`, ...).
+- Claim a feature in `capabilities()` only if the setter works. The controller never
+  calls the setter otherwise.
+- Implement a similar thing the same way as the other backends.
+- File order: helpers, native event handler, lifecycle, setters, getters.
+- A loop that can reach application callbacks or destroy windows must iterate a
+  **copy** of the window list: `removeWindow()` destroys the native window at once.
+- Report `notifyResize` in window units and real pixels; do not derive one from
+  the other when the OS gives both.
+- Key, button and modifier mapping goes through `controller.mapKey` and friends.
 
-- Window backends emit through the existing event bridge (`event_emitter`);
-  do not invent a second event path.
-- Honor descriptor flags that disable events or input; see
-  `tests/event_emitter_test.cpp`.
-- Key/mouse/touch mapping must round-trip through the helpers in `input_mapping`
-  and the per-platform `*_map_key` files.
+## 4. Threading and lifecycle
 
-## 5. When adding a backend change
+- Calls come from the thread that created the manager (main thread on Apple).
+- `destroy()` may be called again; the object stays alive afterwards.
+- A user close only calls `requestClose()`. Keep the native window.
+- Multi-window is desktop-oriented. UIKit and Android have one window and say so
+  through `capabilities().multiple_windows`.
 
-1. Keep the public `IWindow` / `IWindowManager` surface stable.
-2. Update the matching null-backend test if the contract is shared.
+## 5. Events
+
+- All events go through `WindowController` and `event_emitter`; do not add a second path.
+- Honor the descriptor flags that disable events or input.
+
+## 6. When adding a backend change
+
+1. Put behavior every platform shares in the controller or registry, not in one backend.
+2. Update the null backend and its tests if the contract changes.
 3. If only a real window can show the behavior, extend an example under
-   `examples/` and the manual checklist in `examples/README.md`.
+   `examples/` and the checklist in `examples/README.md`.
 4. Do not add GLFW or other windowing libraries.
 
 See [vne-coding-style](../vne-coding-style/SKILL.md) and

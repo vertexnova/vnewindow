@@ -16,9 +16,11 @@ Unit tests are headless-friendly. They do not substitute for clicking through a 
 
 Sources (see `tests/CMakeLists.txt`):
 
-- `window_factory_test.cpp` — factory availability, selection, errors
-- `null_window_test.cpp` / `null_window_manager_test.cpp` — null backend contracts
-- `event_emitter_test.cpp` — emission / gating behavior used by backends
+- `window_factory_test.cpp` - factory availability, selection, errors
+- `null_window_test.cpp` / `null_window_manager_test.cpp` - null backend contracts
+- `event_emitter_test.cpp` - emission / gating behavior used by backends
+- `input_mapping_test.cpp` - native key, button and modifier mapping
+- `x11_window_manager_test.cpp` - X11 behavior, skipped without a display
 
 Enable and run:
 
@@ -38,7 +40,7 @@ Pipelines pass `-DVNE_XWIN_CI=ON`, which enables the test suite appropriate for 
 
 ## Examples vs vnetestbed
 
-- **Examples** (`example_01` … `example_03`) are the in-repo demos and the first place to reproduce API regressions. On null/CI they smoke-exit; on desktop they exercise real windows. See [examples/README.md](../examples/README.md) (including the multi-window checklist).
+- **Examples** (`example_01` ... `example_11`) are the in-repo demos and the first place to reproduce API regressions. On null/CI they smoke-exit; on desktop they exercise real windows. See [examples/README.md](../examples/README.md) (including the multi-window checklist).
 - **`vnetestbed`** is the broader interactive host for longer-lived desktop/device scenarios (input, lifecycle, multi-window stress) that are awkward as one-shot CI processes. Use it after unit tests pass when validating platform-specific behavior.
 
 ## Guidance

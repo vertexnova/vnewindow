@@ -488,8 +488,11 @@
                         panel.style.height = cellH + 'px';
                     }
 
-                    const contentW = (n === 1) ? desktop.clientWidth : cellW;
-                    const contentH = ((n === 1) ? desktop.clientHeight : cellH) - TITLEBAR_H;
+                    // The panel's own border is not part of the canvas. Computed, not measured:
+                    // the CSS transition has not finished yet.
+                    const border = panel.offsetWidth - panel.clientWidth;
+                    const contentW = Math.max(((n === 1) ? desktop.clientWidth : cellW) - border, 1);
+                    const contentH = ((n === 1) ? desktop.clientHeight : cellH) - border - TITLEBAR_H;
                     panel.dataset.contentW = String(contentW);
                     panel.dataset.contentH = String(Math.max(contentH, 1));
 

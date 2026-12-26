@@ -19,11 +19,15 @@
 
 #include "vertexnova/logging/logging.h"
 
+#include <algorithm>
 #include <array>
+#include <thread>
 
 namespace vne::xwin::examples {
 
 namespace {
+
+constexpr std::chrono::milliseconds kFrameInterval{16};
 
 constexpr std::array kForwardedEventTypes = {
     vne::events::EventType::eWindowClose,
@@ -112,32 +116,24 @@ bool ExampleRunner::initialize() {
     }
 
     const ExampleConfig cfg = example_->configure();
+    should_cap_frame_rate_ = cfg.cap_frame_rate;
 
-    // Build descriptor from ExampleConfig
     WindowDescriptor desc(cfg.title, cfg.width, cfg.height);
     desc.enable_events = cfg.enable_events;
     desc.enable_input = cfg.enable_input;
+    desc.transparent = cfg.transparent;
     desc.platform_data = platform_data_;
-    desc.platform_data_size = platform_data_size_;
 
-    // Auto-select best backend for the current platform
+    // The default window system of this platform; the manager comes back ready to use.
     manager_ = WindowFactory::createWindowManager();
     if (!manager_) {
         VNE_LOG_ERROR << "[ExampleRunner] createWindowManager failed: " << WindowFactory::getLastError();
         return false;
     }
 
-    if (!manager_->initialize()) {
-        VNE_LOG_ERROR << "[ExampleRunner] manager initialize() failed.";
-        manager_->shutdown();
-        manager_.reset();
-        return false;
-    }
-
     window_ = manager_->openWindow(desc);
     if (!window_) {
-        VNE_LOG_ERROR << "[ExampleRunner] openWindow() failed.";
-        manager_->shutdown();
+        VNE_LOG_ERROR << "[ExampleRunner] openWindow failed: " << WindowFactory::getLastError();
         manager_.reset();
         return false;
     }
@@ -151,19 +147,26 @@ bool ExampleRunner::initialize() {
 
     is_initialized_ = true;
     is_running_ = true;
-    last_time_ = manager_->getPlatformTime();
+    last_time_ = Clock::now();
 
-    // Null backend: run one clean smoke cycle then stop
+    // Null backend: run one clean smoke cycle then stop. There is no window to draw into, so the
+    // example itself is not started.
     if (window_->getWindowAPI() == WindowAPI::eNullWindow) {
         VNE_LOG_INFO << "[ExampleRunner] Null backend - smoke cycle, then exit.";
-        manager_->removeWindow(window_);
-        window_.reset();
         is_running_ = false;
-        // onInit is deliberately skipped for the null backend: no window exists.
         return true;
     }
 
-    example_->onInit(*window_, *manager_);
+    if (!cfg.owns_rendering) {
+        painter_ = std::make_unique<WindowPainter>(window_);
+    }
+
+    is_example_started_ = true;
+    if (!example_->onInit(*window_, *manager_)) {
+        VNE_LOG_ERROR << "[ExampleRunner] the example failed to start.";
+        shutdown();
+        return false;
+    }
     return true;
 }
 
@@ -172,31 +175,27 @@ bool ExampleRunner::tick() {
         return false;
     }
 
-    // processEvents from platform + vne::events
-    if (manager_) {
-        manager_->processEvents();
-    }
+    // OS events -> vne::events queue -> listeners
+    manager_->processEvents();
     vne::events::EventManager::instance().processEvents();
 
-    // Check close conditions
-    const bool any_open = manager_ && manager_->getWindowCount() > 0;
-    const bool primary_closed = window_ && !window_->isOpen();
-    if (!is_running_ || !any_open || primary_closed || (manager_ && manager_->shouldCloseAll())) {
+    if (!is_running_ || !window_->isOpen()) {
         vne::events::Input::nextFrame();
         return false;
     }
 
     // Compute delta time in seconds
-    const double now = manager_->getPlatformTime();
-    float dt = static_cast<float>(now - last_time_);
+    const Clock::time_point now = Clock::now();
+    float dt = std::chrono::duration<float>(now - last_time_).count();
     last_time_ = now;
 
     // Clamp to avoid spiral-of-death on hitches (e.g. breakpoint, resume)
-    if (dt > 0.25f) {
-        dt = 0.25f;
-    }
+    dt = std::min(dt, 0.25f);
 
     const bool keep_running = example_->onFrame(dt);
+    if (painter_) {
+        painter_->paint();
+    }
     vne::events::Input::nextFrame();
     if (!keep_running) {
         onCloseRequest();
@@ -213,7 +212,9 @@ void ExampleRunner::shutdown() {
     is_initialized_ = false;
     is_running_ = false;
 
-    if (example_) {
+    // Before the windows go away, so that renderers can release their surfaces.
+    if (is_example_started_) {
+        is_example_started_ = false;
         example_->onShutdown();
     }
 
@@ -225,9 +226,9 @@ void ExampleRunner::shutdown() {
         listener_.reset();
     }
 
+    painter_.reset();
     window_.reset();
     if (manager_) {
-        manager_->destroyAllWindows();
         manager_->shutdown();
         manager_.reset();
     }
@@ -237,14 +238,13 @@ int ExampleRunner::run() {
     if (!is_initialized_) {
         return 1;
     }
-    // Null backend already cleaned up in initialize(); nothing to loop.
-    if (!is_running_) {
-        shutdown();
-        return 0;
-    }
 
+    Clock::time_point next_frame = Clock::now();
     while (tick()) {
-        manager_->sleep(16U);  // ~60 fps cap; platform backends may vsync tighter
+        if (should_cap_frame_rate_) {
+            next_frame = std::max(next_frame + kFrameInterval, Clock::now());
+            std::this_thread::sleep_until(next_frame);
+        }
     }
 
     shutdown();
@@ -252,11 +252,8 @@ int ExampleRunner::run() {
 }
 
 void ExampleRunner::onCloseRequest() {
+    // Windows are destroyed by shutdown(), after the example has released what draws into them.
     is_running_ = false;
-    if (manager_) {
-        manager_->destroyAllWindows();
-    }
-    window_.reset();
 }
 
 }  // namespace vne::xwin::examples

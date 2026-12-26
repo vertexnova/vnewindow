@@ -10,84 +10,96 @@
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window.h"
-#include "event_emitter.h"
+#include "common/native_window.h"
 
-#include <string>
+#include <cstdint>
+#include <vector>
 
+struct wl_output;
 struct wl_surface;
 struct xdg_surface;
 struct xdg_toplevel;
+struct zwp_confined_pointer_v1;
 
 namespace vne::xwin {
 
-class WaylandWindowManager;
+class WindowController;
+class WaylandPlatform;
 
-class WaylandWindow final : public IWindow {
+/**
+ * @brief One xdg_toplevel.
+ *
+ * The client chooses its size except while the compositor dictates one (maximized, fullscreen,
+ * tiled, interactive resize), and draws it at the scale of the outputs it is on.
+ */
+class WaylandNativeWindow final : public INativeWindow {
    public:
-    WaylandWindow();
-    ~WaylandWindow() override;
+    WaylandNativeWindow(WindowController& controller, WaylandPlatform& platform) noexcept;
+    ~WaylandNativeWindow() override;
 
-    void setEventOwner(WaylandWindowManager* owner);
-    [[nodiscard]] const WindowDescriptor& descriptor() const noexcept { return desc_; }
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override;
+    void hide() override;
 
-    void initialize(const WindowDescriptor& descriptor) override;
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setWindowLimits(const WindowLimits& limits) override;
+    void setTitle(const std::string& utf8_title) override;
+    void setMode(WindowMode mode, uint32_t monitor) override;
+    void setPosition(int32_t x, int32_t y) override;
+    void setSize(uint32_t width, uint32_t height) override;
+    void setLimits(const WindowLimits& limits) override;
+    void setResizable(bool enabled) override;
+    void setAlwaysOnTop(bool enabled) override;
     void setCursor(WindowCursor cursor) override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    void resize(uint32_t width, uint32_t height) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    /**
-     * @brief The window's event bridge.
-     *
-     * Wayland is the one backend whose input listeners live on the manager (it owns the single
-     * wl_seat), so the manager emits on behalf of the window it has resolved as focused.
-     */
-    [[nodiscard]] const EventEmitter& events() const noexcept { return events_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
+    void setIcon(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) override;
+    void minimize() override;
+    void restore() override;
 
-    /** Called from Wayland listener thunks (xdg_toplevel_listener). */
-    void applyToplevelConfigure(uint32_t width, uint32_t height);
-    void applyToplevelState(bool activated, bool suspended, bool unmapped);
-    void applyToplevelClose();
-    [[nodiscard]] bool hasBeenConfigured() const noexcept { return configured_; }
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
 
-    /** Same pointer registered with the compositor (keyboard/pointer focus mapping). */
-    [[nodiscard]] wl_surface* nativeSurface() const noexcept { return surface_; }
+    // Used by WaylandPlatform
+    [[nodiscard]] WindowController& controller() const noexcept { return controller_; }
+    [[nodiscard]] wl_surface* surface() const noexcept { return surface_; }
+    void updateScale();
+    void outputRemoved(wl_output* output);
 
    private:
-    void destroySurfaces();
+    /** The C listener functions; defined with the implementation. */
+    friend struct WaylandWindowListeners;
 
-    const vne::events::WindowId id_ = IWindow::nextId();
-    bool minimized_ = false;
-    bool activated_ = false;
-    bool configured_ = false;
-    WaylandWindowManager* owner_ = nullptr;
-    WindowDescriptor desc_{};
-    bool open_ = false;
-    bool fullscreen_ = false;
+    void applyConfigure(uint32_t serial);
+    void applySize(WindowSize size);
+    void updateSizeLimits();
+    void updateOpaqueRegion();
+    void flush();
+
+    WindowController& controller_;
+    WaylandPlatform& platform_;
     wl_surface* surface_ = nullptr;
     xdg_surface* xdg_surface_ = nullptr;
     xdg_toplevel* toplevel_ = nullptr;
+    zwp_confined_pointer_v1* confinement_ = nullptr;
+    std::vector<wl_output*> outputs_;  ///< Outputs the surface is on
+    int32_t scale_ = 1;
 
-    // Declared last: binds to desc_ by reference.
-    EventEmitter events_{this, desc_};
+    WindowSize size_{};
+    /** The size to return to when the compositor stops dictating one. */
+    WindowSize floating_size_{};
+    /** Collected from xdg_toplevel.configure until xdg_surface.configure applies it. */
+    WindowSize pending_size_{};
+    bool is_pending_fullscreen_ = false;
+    bool is_pending_maximized_ = false;
+    bool is_pending_suspended_ = false;
+
+    /** Requested modes, ahead of the compositor's answer. */
+    bool is_fullscreen_ = false;
+    bool is_maximized_ = false;
+    bool is_observed_fullscreen_ = false;
+    bool is_observed_maximized_ = false;
+    WindowMode cover_mode_ = WindowMode::eFullscreen;
+
+    bool is_shown_ = false;
+    bool is_configured_ = false;
+    bool is_transparent_ = false;
 };
 
 }  // namespace vne::xwin
