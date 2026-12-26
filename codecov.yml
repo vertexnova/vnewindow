@@ -1,0 +1,31 @@
+# Codecov configuration for VneCrossWindow (vne::xwin)
+# https://docs.codecov.io/docs/codecovyml-reference
+
+coverage:
+  precision: 2
+  round: down
+  range: "70...100"
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 5%
+    patch:
+      default:
+        target: auto
+        threshold: 5%
+
+ignore:
+  - "tests/**/*"
+  - "*_test.cpp"
+  - "deps/**/*"
+  # Examples: not built in CI; also excluded from lcov in build-reusable.yml
+  - "examples/**/*"
+  - "_deps/**/*"
+  - "cmake/**/*"
+  - "scripts/**/*"
+
+comment:
+  layout: "reach,diff,flags,files"
+  behavior: default
+  require_changes: true
