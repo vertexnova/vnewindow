@@ -35,6 +35,8 @@ class WindowPainter {
     WindowPainter(WindowPainter&&) = delete;
     WindowPainter& operator=(WindowPainter&&) = delete;
 
+    /** The color of the next paint(), each channel 0 to 1. */
+    void setColor(float red, float green, float blue);
     void paint();
 
    private:

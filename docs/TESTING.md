@@ -7,7 +7,7 @@ How `vne::xwin` is tested in this repository and what belongs in interactive des
 | Layer | Where | What it covers |
 |-------|--------|----------------|
 | **Unit tests** | `tests/` (`vnexwin_tests`) | Factory, null window/manager, event emitter bridge behavior |
-| **Example smoke** | `examples/` + `ExampleRunner` | On the **null** backend, open/init is skipped; runner runs one clean cycle and exits (CI-safe) |
+| **Examples** | `examples/` | Run by hand on a real window system; CI does not build them. `example_13_window_resize` checks itself and logs PASS, FAIL or SKIP |
 | **Desktop / device validation** | Manual examples + **`vnetestbed`** | Real backends (Cocoa, Win32, X11/Wayland, UIKit, WASM shell): multi-window, DPI, focus, input |
 
 Unit tests are headless-friendly. They do not substitute for clicking through a real window on each platform.
@@ -40,7 +40,7 @@ Pipelines pass `-DVNE_XWIN_CI=ON`, which enables the test suite appropriate for 
 
 ## Examples vs vnetestbed
 
-- **Examples** (`example_01` ... `example_11`) are the in-repo demos and the first place to reproduce API regressions. On null/CI they smoke-exit; on desktop they exercise real windows. See [examples/README.md](../examples/README.md) (including the multi-window checklist).
+- **Examples** (`example_01` ... `example_15`) are the in-repo demos and the first place to reproduce API regressions. They need a real window system and are not part of CI. See [examples/README.md](../examples/README.md) (including the multi-window checklist).
 - **`vnetestbed`** is the broader interactive host for longer-lived desktop/device scenarios (input, lifecycle, multi-window stress) that are awkward as one-shot CI processes. Use it after unit tests pass when validating platform-specific behavior.
 
 ## Guidance

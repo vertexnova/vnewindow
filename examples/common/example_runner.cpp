@@ -39,7 +39,6 @@ constexpr std::array kForwardedEventTypes = {
     vne::events::EventType::eTextInput,
     vne::events::EventType::eMouseButtonPressed,
     vne::events::EventType::eMouseButtonReleased,
-    vne::events::EventType::eMouseButtonDoubleClicked,
     vne::events::EventType::eMouseMoved,
     vne::events::EventType::eMouseScrolled,
     vne::events::EventType::eTouchPress,

@@ -25,6 +25,9 @@ namespace vne::xwin::examples {
 struct WindowPainter::Impl {
     std::shared_ptr<vne::xwin::Window> window;
     std::unique_ptr<GlContext> context;
+    float red = 0.10F;
+    float green = 0.11F;
+    float blue = 0.13F;
 };
 
 WindowPainter::WindowPainter(std::shared_ptr<vne::xwin::Window> window)
@@ -37,13 +40,19 @@ WindowPainter::WindowPainter(std::shared_ptr<vne::xwin::Window> window)
     }
 }
 
+void WindowPainter::setColor(float red, float green, float blue) {
+    impl_->red = red;
+    impl_->green = green;
+    impl_->blue = blue;
+}
+
 void WindowPainter::paint() {
     if (!impl_->context || !impl_->window->isOpen() || !impl_->context->makeCurrent()) {
         return;
     }
     const vne::xwin::WindowSize size = impl_->window->getFramebufferSize();
     glViewport(0, 0, static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height));
-    glClearColor(0.10F, 0.11F, 0.13F, 1.0F);
+    glClearColor(impl_->red, impl_->green, impl_->blue, 1.0F);
     glClear(GL_COLOR_BUFFER_BIT);
     impl_->context->swapBuffers();
 }
@@ -53,6 +62,8 @@ void WindowPainter::paint() {
 struct WindowPainter::Impl {};
 
 WindowPainter::WindowPainter(std::shared_ptr<vne::xwin::Window> /*window*/) {}
+
+void WindowPainter::setColor(float /*red*/, float /*green*/, float /*blue*/) {}
 
 void WindowPainter::paint() {}
 

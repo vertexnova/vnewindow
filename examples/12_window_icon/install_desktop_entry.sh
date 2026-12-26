@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Gives example_06_clipboard_icon the VertexNova icon in docks that take icons from .desktop files
+# Gives example_12_window_icon the VertexNova icon in docks that take icons from .desktop files
 # (GNOME). Writes two files under ${XDG_DATA_HOME:-~/.local/share}; --remove deletes them.
 set -euo pipefail
 
-name=example_06_clipboard_icon  # the window's class on X11 and app_id on Wayland
+name=example_12_window_icon  # the window's class on X11 and app_id on Wayland
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 entry="$data/applications/$name.desktop"
 icon="$data/icons/hicolor/scalable/apps/$name.svg"
@@ -24,7 +24,7 @@ cp -- "$(dirname -- "${BASH_SOURCE[0]}")/vertexnova_icon.svg" "$icon"
 cat > "$entry" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=VneWindow Clipboard and Icon
+Name=VneWindow Icon
 Exec="$binary"
 Icon=$icon
 StartupWMClass=$name

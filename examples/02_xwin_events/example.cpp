@@ -228,20 +228,12 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
                 return;
             }
             case EventType::eMouseButtonPressed:
-            case EventType::eMouseButtonReleased:
-            case EventType::eMouseButtonDoubleClicked: {
-                const auto* pressed = dynamic_cast<const MouseButtonPressedEvent*>(&event);
-                const auto* released = dynamic_cast<const MouseButtonReleasedEvent*>(&event);
-                const auto* dbl = dynamic_cast<const MouseButtonDoubleClickedEvent*>(&event);
-                const MouseButtonEvent* e = pressed ? static_cast<const MouseButtonEvent*>(pressed)
-                                                    : (released ? static_cast<const MouseButtonEvent*>(released)
-                                                                : static_cast<const MouseButtonEvent*>(dbl));
+            case EventType::eMouseButtonReleased: {
+                const auto* e = dynamic_cast<const MouseButtonEvent*>(&event);
                 if (!e) {
                     return;
                 }
-                const char* state = (event.type() == EventType::eMouseButtonPressed)    ? "DOWN"
-                                    : (event.type() == EventType::eMouseButtonReleased) ? "UP"
-                                                                                        : "DOUBLE";
+                const char* state = event.type() == EventType::eMouseButtonPressed ? "DOWN" : "UP";
                 if (e->hasPosition()) {
                     VNE_LOG_INFO << "[MOUSE ] BTN      " << std::setw(7) << btnDisplayName(e->button()) << " "
                                  << std::setw(6) << state << " at (" << formatPoint(e->x(), e->y()) << ")";
@@ -357,10 +349,6 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
     }
 
     bool onFrame(float /*dt*/) override {
-        if (should_exit_) {
-            return false;
-        }
-
         ++frame_count_;
         if ((frame_count_ % 60U) != 0U) {
             return true;
@@ -401,7 +389,6 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
 
    private:
     std::uint32_t frame_count_ = 0U;
-    bool should_exit_ = false;
 };
 
 std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {

@@ -1,5 +1,5 @@
 #==============================================================================
-# 06_clipboard_icon - clipboard text and window icon
+# 14_window_options - options that apply when a window opens
 #==============================================================================
 
-vne_add_example(example_06_clipboard_icon SOURCES example.cpp)
+vne_add_example(example_14_window_options SOURCES example.cpp)
