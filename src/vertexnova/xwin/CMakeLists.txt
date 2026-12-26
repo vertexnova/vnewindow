@@ -32,10 +32,14 @@ set(_vx_win32 0)
 set(_vx_cocoa 0)
 set(_vx_x11 0)
 set(_vx_wayland 0)
+set(_vx_wayland_cursor 0)
 set(_vx_wasm 0)
 set(_vx_uikit 0)
 set(_vx_android 0)
 set(_vx_null 0)
+set(_vx_xrandr 0)
+set(_vx_x11_xcb 0)
+set(_vx_xsync 0)
 
 if(VNE_XWIN_ENABLE_NULL)
     set(_vx_null 1)
@@ -90,10 +94,17 @@ if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
         find_program(WAYLAND_SCANNER_EXECUTABLE wayland-scanner)
         if(_wl_proto_dir AND EXISTS "${_wl_proto_dir}/stable/xdg-shell/xdg-shell.xml" AND WAYLAND_SCANNER_EXECUTABLE)
             pkg_check_modules(WAYLAND_CLIENT QUIET wayland-client)
-            if(WAYLAND_CLIENT_FOUND)
+            pkg_check_modules(XKBCOMMON QUIET xkbcommon)
+            if(WAYLAND_CLIENT_FOUND AND XKBCOMMON_FOUND)
                 set(_vx_wayland 1)
+                pkg_check_modules(WAYLAND_CURSOR QUIET wayland-cursor)
+                if(WAYLAND_CURSOR_FOUND)
+                    set(_vx_wayland_cursor 1)
+                else()
+                    message(STATUS "vne::xwin: wayland-cursor not found - no cursor control on Wayland")
+                endif()
             else()
-                message(STATUS "vne::xwin: wayland-client not found - Wayland backend disabled")
+                message(STATUS "vne::xwin: wayland-client or xkbcommon not found - Wayland backend disabled")
             endif()
         else()
             message(STATUS "vne::xwin: wayland-protocols or wayland-scanner missing - Wayland backend disabled")
@@ -114,18 +125,23 @@ set(XWIN_SOURCES
     event_emitter.cpp
     input_mapping.cpp
     wasm_canvas_transfer.cpp
+    common/window_controller.cpp
+    common/window_registry.cpp
+    platform/android/android_bridge.cpp  # built everywhere: it only reports to WindowController
     platform/null/null_window.cpp
-    platform/null/null_window_manager.cpp
+    platform/null/null_platform.cpp
 )
 list(TRANSFORM XWIN_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 
 set(XWIN_PUBLIC_HEADERS
+    ${VNE_INCLUDE_DIR}/vertexnova/xwin/android/android_bridge.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/input_mapping.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/monitor_info.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/native_window_handle.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/time_step.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/wasm_canvas_transfer.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window.h
+    ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_capabilities.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_descriptor.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_factory.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_manager.h
@@ -138,34 +154,39 @@ set(XWIN_PUBLIC_HEADERS
 # the full layout. They are HEADER_FILE_ONLY and do not compile.
 set(XWIN_PRIVATE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/event_emitter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/last_error.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/window_registry.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/native_platform.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/native_window.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/window_controller.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/android/android_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/android/android_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/android/android_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_map_key.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_map_key.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_map_key.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/null/null_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/null/null_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/null/null_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_main_sync.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_map_key.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_map_key.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_window.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_window_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_platform.h
 )
 
 if(_vx_win32)
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_window.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_window_manager.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_platform.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_map_key.cpp
     )
 endif()
@@ -177,7 +198,7 @@ endif()
 if(_vx_cocoa)
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_window.mm
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_window_manager.mm
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_platform.mm
     )
 endif()
 
@@ -188,54 +209,64 @@ endif()
 if(_vx_uikit)
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_window.mm
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_window_manager.mm
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_platform.mm
     )
 endif()
 
 if(_vx_x11)
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_window.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_window_manager.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_platform.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_map_key.cpp
     )
 endif()
 
 if(_vx_wayland)
     set(_wl_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/wayland")
-    set(_wl_xdg_xml "${_wl_proto_dir}/stable/xdg-shell/xdg-shell.xml")
-    add_custom_command(
-        OUTPUT "${_wl_gen}/xdg-shell-client-protocol.h" "${_wl_gen}/xdg-shell-protocol.c"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_wl_gen}"
-        COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header "${_wl_xdg_xml}" "${_wl_gen}/xdg-shell-client-protocol.h"
-        COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${_wl_xdg_xml}" "${_wl_gen}/xdg-shell-protocol.c"
-        DEPENDS "${_wl_xdg_xml}"
-        VERBATIM
-    )
-    add_custom_target(vnexwin_wayland_protocols DEPENDS
-        "${_wl_gen}/xdg-shell-client-protocol.h"
-        "${_wl_gen}/xdg-shell-protocol.c"
-    )
+    set(_wl_protocol_files "")
+    set(_wl_protocol_code "")
+    # Client header and glue for each protocol, named after its XML file.
+    foreach(_wl_xml
+            stable/xdg-shell/xdg-shell.xml
+            unstable/pointer-constraints/pointer-constraints-unstable-v1.xml)
+        get_filename_component(_wl_name "${_wl_xml}" NAME_WE)
+        set(_wl_header "${_wl_gen}/${_wl_name}-client-protocol.h")
+        set(_wl_code "${_wl_gen}/${_wl_name}-protocol.c")
+        add_custom_command(
+            OUTPUT "${_wl_header}" "${_wl_code}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_wl_gen}"
+            COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header "${_wl_proto_dir}/${_wl_xml}" "${_wl_header}"
+            COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${_wl_proto_dir}/${_wl_xml}" "${_wl_code}"
+            DEPENDS "${_wl_proto_dir}/${_wl_xml}"
+            VERBATIM
+        )
+        list(APPEND _wl_protocol_files "${_wl_header}" "${_wl_code}")
+        list(APPEND _wl_protocol_code "${_wl_code}")
+    endforeach()
+    # The generated code is C and gets a target of its own, away from the project's C++ warnings.
+    add_library(vnexwin_wayland_protocols OBJECT ${_wl_protocol_code} ${_wl_protocol_files})
+    set_target_properties(vnexwin_wayland_protocols PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(vnexwin_wayland_protocols PRIVATE ${WAYLAND_CLIENT_INCLUDE_DIRS})
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window_manager.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_platform.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_map_key.cpp
-        "${_wl_gen}/xdg-shell-protocol.c"
+        $<TARGET_OBJECTS:vnexwin_wayland_protocols>
     )
-    set_source_files_properties("${_wl_gen}/xdg-shell-protocol.c" PROPERTIES LANGUAGE C)
 endif()
 
 if(_vx_wasm)
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_window.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_map_key.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_window_manager.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_platform.cpp
     )
 endif()
 
 if(_vx_android)
     list(APPEND XWIN_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/android/android_window.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/android/android_window_manager.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/android/android_platform.cpp
     )
 endif()
 
@@ -281,7 +312,7 @@ if(_vx_cocoa)
     set_source_files_properties(
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_window.mm
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_map_key.mm
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_window_manager.mm
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_platform.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
     )
 endif()
@@ -290,7 +321,7 @@ if(_vx_uikit)
     set_source_files_properties(
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/cocoa/cocoa_map_key.mm
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_window.mm
-        ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_window_manager.mm
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/uikit/uikit_platform.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
     )
 endif()
@@ -301,7 +332,7 @@ if(_vx_wayland)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU|AppleClang")
         set_source_files_properties(
             ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window_manager.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_platform.cpp
             PROPERTIES COMPILE_OPTIONS "-Wno-old-style-cast"
         )
     endif()
@@ -355,6 +386,18 @@ endif()
 
 if(_vx_x11)
     target_link_libraries(vnexwin PRIVATE X11::X11)
+    if(TARGET X11::Xrandr)
+        target_link_libraries(vnexwin PRIVATE X11::Xrandr)
+        set(_vx_xrandr 1)
+    else()
+        message(STATUS "vne::xwin: XRandR not found - X11 reports a single monitor")
+    endif()
+    if(TARGET X11::Xext)
+        target_link_libraries(vnexwin PRIVATE X11::Xext)
+        set(_vx_xsync 1)
+    else()
+        message(STATUS "vne::xwin: Xext not found - X11 windows resize without compositor synchronization")
+    endif()
     if(VNE_XWIN_ENABLE_XCB)
         find_package(PkgConfig QUIET)
         if(PkgConfig_FOUND)
@@ -362,18 +405,18 @@ if(_vx_x11)
             if(X11_XCB_FOUND)
                 target_link_libraries(vnexwin PRIVATE ${X11_XCB_LIBRARIES})
                 target_include_directories(vnexwin PRIVATE ${X11_XCB_INCLUDE_DIRS})
+                set(_vx_x11_xcb 1)
             endif()
         endif()
     endif()
 endif()
 
 if(_vx_wayland)
-    target_link_libraries(vnexwin PRIVATE ${WAYLAND_CLIENT_LIBRARIES})
-    target_include_directories(vnexwin PRIVATE ${WAYLAND_CLIENT_INCLUDE_DIRS})
-    pkg_check_modules(XKBCOMMON QUIET xkbcommon)
-    if(XKBCOMMON_FOUND)
-        target_link_libraries(vnexwin PRIVATE ${XKBCOMMON_LIBRARIES})
-        target_include_directories(vnexwin PRIVATE ${XKBCOMMON_INCLUDE_DIRS})
+    target_link_libraries(vnexwin PRIVATE ${WAYLAND_CLIENT_LIBRARIES} ${XKBCOMMON_LIBRARIES})
+    target_include_directories(vnexwin PRIVATE ${WAYLAND_CLIENT_INCLUDE_DIRS} ${XKBCOMMON_INCLUDE_DIRS})
+    if(_vx_wayland_cursor)
+        target_link_libraries(vnexwin PRIVATE ${WAYLAND_CURSOR_LIBRARIES})
+        target_include_directories(vnexwin PRIVATE ${WAYLAND_CURSOR_INCLUDE_DIRS})
     endif()
 endif()
 
@@ -403,7 +446,11 @@ target_compile_definitions(vnexwin
         VNE_XWIN_HAS_WIN32=${_vx_win32}
         VNE_XWIN_HAS_COCOA=${_vx_cocoa}
         VNE_XWIN_HAS_X11=${_vx_x11}
+        VNE_XWIN_HAS_XRANDR=${_vx_xrandr}
+        VNE_XWIN_HAS_X11_XCB=${_vx_x11_xcb}
+        VNE_XWIN_HAS_XSYNC=${_vx_xsync}
         VNE_XWIN_HAS_WAYLAND=${_vx_wayland}
+        VNE_XWIN_HAS_WAYLAND_CURSOR=${_vx_wayland_cursor}
         VNE_XWIN_HAS_WASM=${_vx_wasm}
         VNE_XWIN_HAS_UIKIT=${_vx_uikit}
         VNE_XWIN_HAS_ANDROID=${_vx_android}
@@ -416,6 +463,6 @@ target_compile_definitions(vnexwin
 source_group(TREE "${VNE_INCLUDE_DIR}/vertexnova/xwin" PREFIX "Header Files"
     FILES ${XWIN_PUBLIC_HEADERS})
 set(_xwin_grouped_sources ${XWIN_SOURCES})
-list(FILTER _xwin_grouped_sources EXCLUDE REGEX "xdg-shell-protocol\\.c$")
+list(FILTER _xwin_grouped_sources EXCLUDE REGEX "TARGET_OBJECTS")
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" PREFIX "Source Files"
     FILES ${_xwin_grouped_sources} ${XWIN_PRIVATE_HEADERS})

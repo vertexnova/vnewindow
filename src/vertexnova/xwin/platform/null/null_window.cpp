@@ -9,95 +9,102 @@
  * ----------------------------------------------------------------------
  */
 
-#include "null_window.h"
+#include "platform/null/null_window.h"
+
+#include "common/window_controller.h"
+#include "platform/null/null_platform.h"
 
 namespace vne::xwin {
 
-void NullWindow::swapBuffers() {}
+NullNativeWindow::NullNativeWindow(WindowController& controller, NullPlatform& platform) noexcept
+    : controller_(controller)
+    , platform_(platform) {}
 
-void NullWindow::setTitle(const std::string& title) {
-    descriptor_.title = title;
+NullNativeWindow::~NullNativeWindow() {
+    destroy();
 }
 
-void NullWindow::initialize(const WindowDescriptor& descriptor) {
-    descriptor_ = descriptor;
-    open_ = true;
+// -------------------------------------------------------------------------------------------------
+// Lifecycle
+// -------------------------------------------------------------------------------------------------
+
+bool NullNativeWindow::create(const WindowDescriptor& descriptor, std::string& error) {
+    (void)error;
+    controller_.notifyScale(1.0F);
+    controller_.notifyResize(descriptor.size, descriptor.size);
+    controller_.notifyMove(descriptor.position);
+    return true;
 }
 
-void NullWindow::setWindowMode(WindowMode mode) {
-    descriptor_.mode = mode;
+void NullNativeWindow::destroy() {
+    platform_.forget(*this);
 }
 
-WindowMode NullWindow::getWindowMode() const noexcept {
-    return descriptor_.mode;
+void NullNativeWindow::show() {}
+
+void NullNativeWindow::hide() {}
+
+// -------------------------------------------------------------------------------------------------
+// Setters
+// -------------------------------------------------------------------------------------------------
+
+void NullNativeWindow::setTitle(const std::string& utf8_title) {
+    (void)utf8_title;
 }
 
-void NullWindow::setFullscreen(bool enabled) {
-    if (enabled) {
-        descriptor_.mode = WindowMode::eFullscreen;
-    } else {
-        descriptor_.mode = WindowMode::eWindowed;
-    }
+void NullNativeWindow::setMode(WindowMode mode, uint32_t monitor) {
+    (void)monitor;
+    controller_.notifyMode(mode);
 }
 
-bool NullWindow::isFullscreen() const noexcept {
-    return descriptor_.mode == WindowMode::eFullscreen;
+void NullNativeWindow::setPosition(int32_t x, int32_t y) {
+    controller_.notifyMove({x, y});
 }
 
-void NullWindow::minimize() {}
-
-void NullWindow::maximize() {}
-
-void NullWindow::restore() {}
-
-void NullWindow::setWindowLimits(const WindowLimits& limits) {
-    descriptor_.limits = limits;
+void NullNativeWindow::setSize(uint32_t width, uint32_t height) {
+    controller_.notifyResize({width, height}, {width, height});
 }
 
-void NullWindow::setCursor(WindowCursor cursor) {
+void NullNativeWindow::setLimits(const WindowLimits& limits) {
+    (void)limits;
+}
+
+void NullNativeWindow::setResizable(bool enabled) {
+    (void)enabled;
+}
+
+void NullNativeWindow::setAlwaysOnTop(bool enabled) {
+    (void)enabled;
+}
+
+void NullNativeWindow::setCursor(WindowCursor cursor) {
     (void)cursor;
 }
 
-void NullWindow::setPosition(int x, int y) {
-    descriptor_.position.x = x;
-    descriptor_.position.y = y;
+void NullNativeWindow::setIcon(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) {
+    (void)rgba;
+    (void)width;
+    (void)height;
 }
 
-WindowPosition NullWindow::getPosition() const {
-    return descriptor_.position;
+void NullNativeWindow::minimize() {
+    controller_.notifyMinimized(true);
 }
 
-void NullWindow::resize(uint32_t width, uint32_t height) {
-    descriptor_.size.width = width;
-    descriptor_.size.height = height;
+void NullNativeWindow::restore() {
+    controller_.notifyMinimized(false);
 }
 
-void NullWindow::close() {
-    open_ = false;
+void NullNativeWindow::setFocused(bool focused) {
+    controller_.notifyFocus(focused);
 }
 
-bool NullWindow::isOpen() const noexcept {
-    return open_;
-}
+// -------------------------------------------------------------------------------------------------
+// Getters
+// -------------------------------------------------------------------------------------------------
 
-NativeWindowHandle NullWindow::getNativeHandle() const noexcept {
-    return {};
-}
-
-WindowAPI NullWindow::getWindowAPI() const noexcept {
-    return WindowAPI::eNullWindow;
-}
-
-int NullWindow::getWidth() const noexcept {
-    return static_cast<int>(descriptor_.size.width);
-}
-
-int NullWindow::getHeight() const noexcept {
-    return static_cast<int>(descriptor_.size.height);
-}
-
-float NullWindow::getDpiScale() const noexcept {
-    return 1.0F;
+NativeWindowHandle NullNativeWindow::nativeHandle() const {
+    return NativeWindowHandle{};
 }
 
 }  // namespace vne::xwin

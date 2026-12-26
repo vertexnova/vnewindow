@@ -10,128 +10,122 @@
  * ----------------------------------------------------------------------
  */
 
-/** @file window_manager.h Multi-window host (vne::xwin::IWindowManager). */
+/** @file window_manager.h Owns the windows of an application and pumps their events. */
 
-#include "vertexnova/xwin/window.h"
-#include "vertexnova/xwin/window_descriptor.h"
 #include "vertexnova/xwin/monitor_info.h"
+#include "vertexnova/xwin/window.h"
+#include "vertexnova/xwin/window_capabilities.h"
+#include "vertexnova/xwin/window_descriptor.h"
 #include "vertexnova/xwin/xwin_export.h"
 #include "vertexnova/xwin/xwin_types.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace vne::xwin {
 
+class WindowRegistry;
+
 /**
- * @brief Owns and dispatches a set of IWindow instances and platform-wide events.
+ * @brief Connection to the window system, and owner of every window opened through it.
  *
- * @warning Not thread-safe unless a platform implementation documents otherwise; use from the main/event thread.
+ * Created ready to use by WindowFactory::createWindowManager(). Call from one thread, the one that
+ * created it; on Apple platforms that must be the main thread.
+ *
+ * @code
+ * auto manager = WindowFactory::createWindowManager();
+ * auto window = manager->openWindow("Demo", 1280, 720);
+ * while (window->isOpen()) {
+ *     manager->processEvents();                                   // OS -> event queue
+ *     vne::events::EventManager::instance().processEvents();      // event queue -> listeners
+ *     render(*window);
+ *     vne::events::Input::nextFrame();
+ * }
+ * destroySurface();                                               // native handle is still valid here
+ * manager->shutdown();
+ * @endcode
  */
-class IWindowManager {
+class VNE_XWIN_API WindowManager final {
    public:
-    virtual ~IWindowManager() = default;
+    ~WindowManager();
 
-    [[nodiscard]] virtual bool initialize() = 0;
-    virtual void shutdown() = 0;
-    [[nodiscard]] virtual bool isInitialized() const noexcept = 0;
+    WindowManager(const WindowManager&) = delete;
+    WindowManager& operator=(const WindowManager&) = delete;
+    WindowManager(WindowManager&&) = delete;
+    WindowManager& operator=(WindowManager&&) = delete;
 
-    [[nodiscard]] virtual std::shared_ptr<IWindow> openWindow(const WindowDescriptor& descriptor) = 0;
-    [[nodiscard]] virtual std::shared_ptr<IWindow> openWindow(const std::string& title,
-                                                              uint32_t width,
-                                                              uint32_t height) = 0;
-    virtual void removeWindow(std::shared_ptr<IWindow> window) = 0;
-    virtual void destroyAllWindows() = 0;
+    // -- Lifetime ---------------------------------------------------------------------------------
 
-    [[nodiscard]] virtual size_t getWindowCount() const noexcept = 0;
-    [[nodiscard]] virtual std::vector<std::shared_ptr<IWindow>> getWindows() const = 0;
-    [[nodiscard]] virtual std::shared_ptr<IWindow> getPrimaryWindow() const noexcept = 0;
-    [[nodiscard]] virtual std::shared_ptr<IWindow> getFocusedWindow() const noexcept = 0;
+    /** @brief Destroys all windows and disconnects. Runs from the destructor; may be called again. */
+    void shutdown();
+    /** @brief True until shutdown(). */
+    [[nodiscard]] bool isInitialized() const noexcept;
+
+    // -- Windows ----------------------------------------------------------------------------------
+
+    /** @return The window, or nullptr with the reason in WindowFactory::getLastError(). */
+    [[nodiscard]] std::shared_ptr<Window> openWindow(const WindowDescriptor& descriptor);
+    [[nodiscard]] std::shared_ptr<Window> openWindow(const std::string& title, uint32_t width, uint32_t height);
+    /** @brief Destroys the window and forgets it. Ignores windows of other managers. */
+    void removeWindow(const std::shared_ptr<Window>& window);
+    void destroyAllWindows();
+
+    [[nodiscard]] std::size_t getWindowCount() const noexcept;
+    [[nodiscard]] std::vector<std::shared_ptr<Window>> getWindows() const;
+    /** @brief The first window opened, unless setPrimaryWindow() chose another one. */
+    [[nodiscard]] std::shared_ptr<Window> getPrimaryWindow() const noexcept;
+    void setPrimaryWindow(const std::shared_ptr<Window>& window);
+    /** @brief The window that has keyboard focus, or nullptr when none of ours has it. */
+    [[nodiscard]] std::shared_ptr<Window> getFocusedWindow() const noexcept;
+    /** @brief Asks the window system to raise and focus the window. It may refuse. */
+    void focusWindow(const std::shared_ptr<Window>& window);
+    /** @brief Resolves the window an event came from. @return nullptr if it has been removed. */
+    [[nodiscard]] std::shared_ptr<Window> findWindow(vne::events::WindowId id) const;
+
+    // -- Events -----------------------------------------------------------------------------------
+
     /**
-     * @brief Resolves the window an event came from, via IWindow::getId().
-     * @return The matching window, or nullptr if it has since been removed.
-     */
-    [[nodiscard]] virtual std::shared_ptr<IWindow> findWindow(vne::events::WindowId id) const;
-
-    /**
-     * @brief Whether this backend can host more than one window at a time.
-     *
-     * False on platforms where the concept does not apply - UIKit drives one scene, Android one
-     * native surface, and the web only when a host shell provides extra canvases. Ask before
-     * offering multi-window UI rather than discovering it from a null openWindow().
-     */
-    [[nodiscard]] virtual bool supportsMultipleWindows() const noexcept;
-    virtual void setPrimaryWindow(std::shared_ptr<IWindow> window) = 0;
-    virtual void focusWindow(std::shared_ptr<IWindow> window) = 0;
-
-    /**
-     * @brief Pumps the platform event loop, emitting vne::events events for whatever arrived.
+     * @brief Receives pending OS events and queues them on vne::events::EventManager. Never blocks.
      *
      * This only fills the queue. Each frame the application then calls
      * vne::events::EventManager::instance().processEvents() to dispatch it, and
      * vne::events::Input::nextFrame() once after its simulation step. xwin calls neither.
      */
-    virtual void processEvents() = 0;
+    void processEvents();
+    /** @brief True if any window is closed and waiting for removeWindow(). */
+    [[nodiscard]] bool shouldClose() const noexcept;
+    /** @brief True if there are windows and none of them is open. */
+    [[nodiscard]] bool shouldCloseAll() const noexcept;
 
     /**
-     * @brief Emits a process-scoped application lifecycle event.
+     * @brief Queues a process-wide lifecycle event.
      *
-     * Called by the platform host, which is the only thing that sees these transitions: the iOS
-     * scene delegate on resign-active / enter-background, the Android host on APP_CMD_PAUSE and
-     * friends, the browser on visibilitychange. Not window-scoped, so the resulting event carries
-     * no window id.
-     *
-     * Static because the transition belongs to the process, not to any window or manager: it
-     * carries no window id and fires once however many windows exist. No backend overrides it;
-     * a backend that needs to react should subscribe like any other consumer.
-     *
-     * On eLowMemory, release what you can - mobile systems terminate apps that ignore it.
+     * For hosts that see transitions the library cannot: the Android activity and custom iOS scene
+     * delegates. It carries no window id. On eLowMemory, release what you can; mobile systems
+     * terminate apps that ignore it.
      */
-    static VNE_XWIN_API void notifyApplicationLifecycle(ApplicationLifecycle transition);
-    [[nodiscard]] virtual bool shouldClose() const noexcept = 0;
-    [[nodiscard]] virtual bool shouldCloseAll() const noexcept = 0;
+    static void notifyApplicationLifecycle(ApplicationLifecycle transition);
 
-    [[nodiscard]] virtual WindowAPI getWindowAPI() const noexcept = 0;
-    [[nodiscard]] virtual std::string getPlatformInfo() const = 0;
-    [[nodiscard]] virtual bool isFeatureSupported(const std::string& feature) const = 0;
+    // -- System -----------------------------------------------------------------------------------
 
-    [[nodiscard]] virtual std::string getProperties() const = 0;
-    virtual void setProperties(const std::string& properties) = 0;
-    [[nodiscard]] virtual uint32_t getMonitorCount() const noexcept;
-    [[nodiscard]] virtual MonitorInfo getMonitorInfo(uint32_t index) const;
-    [[nodiscard]] virtual uint32_t getPrimaryMonitorIndex() const noexcept;
+    [[nodiscard]] WindowAPI getWindowAPI() const noexcept;
+    [[nodiscard]] std::string getPlatformInfo() const;
+    [[nodiscard]] WindowCapabilities getCapabilities() const;
+    /** @brief Connected displays, freshly queried. Empty where WindowCapabilities::monitors is false. */
+    [[nodiscard]] std::vector<MonitorInfo> getMonitors() const;
+    /** @brief Clipboard content as UTF-8; empty if there is no text. */
+    [[nodiscard]] std::string getClipboardText() const;
+    void setClipboardText(const std::string& utf8_text);
 
-    [[nodiscard]] virtual uint64_t getCurrentTime() const noexcept = 0;
-    virtual void sleep(uint32_t milliseconds) const noexcept = 0;
-    [[nodiscard]] virtual double getPlatformTime() const noexcept = 0;
+   private:
+    friend class WindowFactory;
+
+    explicit WindowManager(std::unique_ptr<WindowRegistry> registry) noexcept;
+
+    std::unique_ptr<WindowRegistry> registry_;
 };
-
-inline uint32_t IWindowManager::getMonitorCount() const noexcept {
-    return 0;
-}
-inline MonitorInfo IWindowManager::getMonitorInfo(uint32_t index) const {
-    (void)index;
-    return {};
-}
-inline uint32_t IWindowManager::getPrimaryMonitorIndex() const noexcept {
-    return 0;
-}
-
-inline bool IWindowManager::supportsMultipleWindows() const noexcept {
-    return true;
-}
-
-inline std::shared_ptr<IWindow> IWindowManager::findWindow(vne::events::WindowId id) const {
-    if (id == vne::events::kInvalidWindowId) {
-        return nullptr;
-    }
-    for (const auto& window : getWindows()) {
-        if (window && window->getId() == id) {
-            return window;
-        }
-    }
-    return nullptr;
-}
 
 }  // namespace vne::xwin

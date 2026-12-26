@@ -25,8 +25,6 @@ constexpr std::uint32_t kModifierShiftBit = 0U;     // ShiftMask bit index
 constexpr std::uint32_t kModifierControlBit = 2U;   // ControlMask
 constexpr std::uint32_t kModifierMod1Bit = 3U;      // Mod1Mask (Alt)
 constexpr std::uint32_t kModifierMod4Bit = 6U;      // Mod4Mask (Super)
-constexpr std::uint64_t kKeysymScanStart = 32U;
-constexpr std::uint64_t kKeysymScanEnd = 0x10000U;
 }  // namespace
 
 using vne::events::KeyCode;
@@ -139,18 +137,6 @@ uint8_t mapWaylandModifiers(uint32_t depressed, uint32_t latched, uint32_t locke
         mods |= static_cast<uint8_t>(ModifierKey::eModSuper);
     }
     return mods;
-}
-
-std::uint64_t mapEventsKeyCodeToWaylandKeysym(KeyCode target) {
-    if (target == KeyCode::eUnknown) {
-        return 0;
-    }
-    for (std::uint64_t sym = kKeysymScanStart; sym < kKeysymScanEnd; ++sym) {
-        if (mapWaylandKeysym(static_cast<uint32_t>(sym)) == target) {
-            return sym;
-        }
-    }
-    return 0;
 }
 
 }  // namespace vne::xwin

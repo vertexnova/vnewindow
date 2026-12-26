@@ -19,6 +19,8 @@ Sources (see `tests/CMakeLists.txt`):
 - `window_factory_test.cpp` — factory availability, selection, errors
 - `null_window_test.cpp` / `null_window_manager_test.cpp` — null backend contracts
 - `event_emitter_test.cpp` — emission / gating behavior used by backends
+- `input_mapping_test.cpp` — native key, button and modifier mapping
+- `x11_window_manager_test.cpp` — X11 behavior, skipped without a display
 
 Enable and run:
 

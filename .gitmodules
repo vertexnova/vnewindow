@@ -13,3 +13,6 @@
 [submodule "deps/internal/vneevents"]
 	path = deps/internal/vneevents
 	url = https://github.com/vertexnova/vneevents.git
+[submodule "deps/internal/glad"]
+	path = deps/internal/glad
+	url = https://github.com/vertexnova/opengl-glad.git

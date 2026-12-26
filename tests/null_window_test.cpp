@@ -23,13 +23,9 @@ using vne::xwin::WindowMode;
 
 namespace {
 
-std::shared_ptr<vne::xwin::IWindowManager> MakeInitializedNullManager() {
+std::shared_ptr<vne::xwin::WindowManager> MakeNullManager() {
     auto mgr = WindowFactory::createWindowManager(WindowAPI::eNullWindow);
     EXPECT_NE(mgr, nullptr);
-    if (!mgr) {
-        return nullptr;
-    }
-    EXPECT_TRUE(mgr->initialize());
     return mgr;
 }
 
@@ -38,7 +34,7 @@ std::shared_ptr<vne::xwin::IWindowManager> MakeInitializedNullManager() {
 class NullWindowTest : public ::testing::Test {};
 
 TEST_F(NullWindowTest, NativeHandleFieldsAreDefaulted) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
     auto w = mgr->openWindow("test", 64, 48);
     ASSERT_NE(w, nullptr);
@@ -63,21 +59,20 @@ TEST_F(NullWindowTest, NativeHandleFieldsAreDefaulted) {
 }
 
 TEST_F(NullWindowTest, CreatePollResizeClose) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
     auto w = mgr->openWindow("life", 128, 96);
     ASSERT_NE(w, nullptr);
-    w->swapBuffers();
     w->resize(200, 100);
-    EXPECT_EQ(w->getWidth(), 200);
-    EXPECT_EQ(w->getHeight(), 100);
+    EXPECT_EQ(w->getWidth(), 200U);
+    EXPECT_EQ(w->getHeight(), 100U);
     w->close();
     EXPECT_FALSE(w->isOpen());
     mgr->shutdown();
 }
 
 TEST_F(NullWindowTest, SetModeAndFullscreen) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
     auto w = mgr->openWindow("mode", 100, 80);
     ASSERT_NE(w, nullptr);
@@ -101,7 +96,7 @@ TEST_F(NullWindowTest, SetModeAndFullscreen) {
 }
 
 TEST_F(NullWindowTest, MinimizeMaximizeRestoreNoop) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
     auto w = mgr->openWindow("mmr", 32, 32);
     ASSERT_NE(w, nullptr);
@@ -113,13 +108,13 @@ TEST_F(NullWindowTest, MinimizeMaximizeRestoreNoop) {
 }
 
 TEST_F(NullWindowTest, DpiAndFramebufferDefaults) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
     auto w = mgr->openWindow("dpi", 100, 50);
     ASSERT_NE(w, nullptr);
     EXPECT_FLOAT_EQ(w->getDpiScale(), 1.0F);
-    EXPECT_EQ(w->getWidth(), 100);
-    EXPECT_EQ(w->getHeight(), 50);
+    EXPECT_EQ(w->getWidth(), 100U);
+    EXPECT_EQ(w->getHeight(), 50U);
     EXPECT_EQ(w->getFramebufferWidth(), 100U);
     EXPECT_EQ(w->getFramebufferHeight(), 50U);
 
@@ -131,14 +126,11 @@ TEST_F(NullWindowTest, DpiAndFramebufferDefaults) {
     mgr->shutdown();
 }
 
-TEST_F(NullWindowTest, ClipboardRoundTripDefaultNoOp) {
-    auto mgr = MakeInitializedNullManager();
+TEST_F(NullWindowTest, ClipboardRoundTrip) {
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
-    auto w = mgr->openWindow("clip", 16, 16);
-    ASSERT_NE(w, nullptr);
-    EXPECT_TRUE(w->getClipboardText().empty());
-    w->setClipboardText("hello");
-    EXPECT_TRUE(w->getClipboardText().empty());
-    w->close();
+    EXPECT_TRUE(mgr->getClipboardText().empty());
+    mgr->setClipboardText("hello");
+    EXPECT_EQ(mgr->getClipboardText(), "hello");
     mgr->shutdown();
 }

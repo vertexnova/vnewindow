@@ -18,6 +18,11 @@
 
 namespace vne::xwin {
 
+/**
+ * @brief Everything a renderer needs to create a surface. Only the fields of `api` are set.
+ *
+ * All pointers are borrowed from the Window and become invalid when it is destroyed.
+ */
 struct NativeWindowHandle {
     WindowAPI api = WindowAPI::eNullWindow;
 
@@ -28,8 +33,7 @@ struct NativeWindowHandle {
 
     void* ca_layer = nullptr;
     void* ui_view = nullptr;
-    /** Non-owning UIWindow* (UIKit/visionOS). Retained by the backend IWindow; do not release. Null before window init
-     * or after close/destroy. */
+    /** Non-owning UIWindow* (UIKit/visionOS). Retained by the Window; do not release. */
     void* ui_window = nullptr;
 
     uint32_t x11_window_id = 0;

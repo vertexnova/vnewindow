@@ -25,13 +25,9 @@ using vne::xwin::WindowFactory;
 
 namespace {
 
-std::shared_ptr<vne::xwin::IWindowManager> MakeInitializedNullManager() {
+std::shared_ptr<vne::xwin::WindowManager> MakeNullManager() {
     auto mgr = WindowFactory::createWindowManager(WindowAPI::eNullWindow);
     EXPECT_NE(mgr, nullptr);
-    if (!mgr) {
-        return nullptr;
-    }
-    EXPECT_TRUE(mgr->initialize());
     return mgr;
 }
 
@@ -39,19 +35,16 @@ std::shared_ptr<vne::xwin::IWindowManager> MakeInitializedNullManager() {
 
 class NullWindowManagerTest : public ::testing::Test {};
 
-TEST_F(NullWindowManagerTest, MonitorQueriesUseBaseDefaults) {
-    auto mgr = MakeInitializedNullManager();
+TEST_F(NullWindowManagerTest, ReportsNoMonitors) {
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
-    EXPECT_EQ(mgr->getMonitorCount(), 0U);
-    EXPECT_EQ(mgr->getPrimaryMonitorIndex(), 0U);
-    const auto info = mgr->getMonitorInfo(0);
-    EXPECT_TRUE(info.name.empty());
-    EXPECT_FLOAT_EQ(info.dpi_scale, 1.0F);
+    EXPECT_FALSE(mgr->getCapabilities().monitors);
+    EXPECT_TRUE(mgr->getMonitors().empty());
     mgr->shutdown();
 }
 
 TEST_F(NullWindowManagerTest, ProcessEventsOnNullBackendEmitsNothing) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
 
     auto& events = vne::events::EventManager::instance();
@@ -69,7 +62,7 @@ TEST_F(NullWindowManagerTest, ProcessEventsOnNullBackendEmitsNothing) {
 }
 
 TEST_F(NullWindowManagerTest, WindowIdsAreNonZeroAndUnique) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
 
     auto a = mgr->openWindow("a", 16, 16);
@@ -86,7 +79,7 @@ TEST_F(NullWindowManagerTest, WindowIdsAreNonZeroAndUnique) {
 }
 
 TEST_F(NullWindowManagerTest, FindWindowResolvesById) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
 
     auto w = mgr->openWindow("findme", 16, 16);
@@ -101,7 +94,7 @@ TEST_F(NullWindowManagerTest, FindWindowResolvesById) {
 }
 
 TEST_F(NullWindowManagerTest, ApplicationLifecycleIsEmittedWithoutAnyWindow) {
-    auto mgr = MakeInitializedNullManager();
+    auto mgr = MakeNullManager();
     ASSERT_NE(mgr, nullptr);
 
     auto& events = vne::events::EventManager::instance();

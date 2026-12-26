@@ -9,7 +9,7 @@
  */
 
 #include "vertexnova/xwin/event_emitter.h"
-#include "vertexnova/xwin/window.h"
+#include "vertexnova/xwin/window_descriptor.h"
 
 #include <vertexnova/events/events.h>
 
@@ -23,36 +23,6 @@ namespace vne::xwin {
 namespace {
 
 namespace ev = vne::events;
-
-/**
- * @brief Minimal IWindow the bridge can take an id from.
- *
- * Deliberately not a real backend: the bridge only reads getId(), so the test stays independent
- * of which platform happens to be compiled in.
- */
-class StubWindow final : public IWindow {
-   public:
-    void initialize(const WindowDescriptor&) override {}
-    void swapBuffers() override {}
-    void setTitle(const std::string&) override {}
-    void setWindowMode(WindowMode) override {}
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override { return WindowMode::eWindowed; }
-    void setFullscreen(bool) override {}
-    [[nodiscard]] bool isFullscreen() const noexcept override { return false; }
-    void setPosition(int, int) override {}
-    [[nodiscard]] WindowPosition getPosition() const override { return {}; }
-    void resize(uint32_t, uint32_t) override {}
-    void close() override {}
-    [[nodiscard]] bool isOpen() const noexcept override { return true; }
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override { return {}; }
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override { return WindowAPI::eNullWindow; }
-    [[nodiscard]] int getWidth() const noexcept override { return 0; }
-    [[nodiscard]] int getHeight() const noexcept override { return 0; }
-
-   private:
-    const vne::events::WindowId id_ = IWindow::nextId();
-};
 
 /** Captures every dispatched event so a test can assert on type, payload and window id. */
 class CaptureListener final : public ev::EventListener {
@@ -97,10 +67,9 @@ constexpr ev::EventType kAllBridgeTypes[] = {
 class EventEmitterTest : public ::testing::Test {
    protected:
     void SetUp() override {
-        window_ = std::make_unique<StubWindow>();
         descriptor_.enable_events = true;
         descriptor_.enable_input = true;
-        events_ = std::make_unique<EventEmitter>(window_.get(), descriptor_);
+        events_ = std::make_unique<EventEmitter>(kWindowId, descriptor_);
 
         listener_ = std::make_shared<CaptureListener>();
         auto& manager = ev::EventManager::instance();
@@ -121,9 +90,10 @@ class EventEmitterTest : public ::testing::Test {
     /** Drains the queue so the listener has seen everything emitted so far. */
     void drain() { ev::EventManager::instance().processEvents(); }
 
-    [[nodiscard]] ev::WindowId windowId() const { return window_->getId(); }
+    [[nodiscard]] static ev::WindowId windowId() { return kWindowId; }
 
-    std::unique_ptr<StubWindow> window_;
+    static constexpr ev::WindowId kWindowId = 7U;
+
     WindowDescriptor descriptor_{};
     std::unique_ptr<EventEmitter> events_;
     std::shared_ptr<CaptureListener> listener_;

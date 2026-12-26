@@ -25,44 +25,19 @@
 
 #include <vertexnova/logging/logging.h>
 
-namespace {
-const char* toString(vne::xwin::WindowAPI api) {
-    using vne::xwin::WindowAPI;
-    switch (api) {
-        case WindowAPI::eNullWindow:
-            return "eNullWindow";
-        case WindowAPI::eWin32Window:
-            return "eWin32Window";
-        case WindowAPI::eCocoaWindow:
-            return "eCocoaWindow";
-        case WindowAPI::eX11Window:
-            return "eX11Window";
-        case WindowAPI::eWaylandWindow:
-            return "eWaylandWindow";
-        case WindowAPI::eIosUikitWindow:
-            return "eIosUikitWindow";
-        case WindowAPI::eAndroidSurfaceWindow:
-            return "eAndroidSurfaceWindow";
-        case WindowAPI::eWasmWindow:
-            return "eWasmWindow";
-        default:
-            return "Unknown";
-    }
-}
-}  // namespace
-
 class HelloXwinExample final : public vne::xwin::examples::ExampleBase {
    public:
     vne::xwin::examples::ExampleConfig configure() override { return {"Hello VneXWin", 800, 600}; }
 
-    void onInit(vne::xwin::IWindow& window, vne::xwin::IWindowManager& /*mgr*/) override {
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& /*mgr*/) override {
         using vne::xwin::WindowFactory;
         VNE_LOG_INFO << "vne::xwin build: " << WindowFactory::getBuildInfo();
         VNE_LOG_INFO << "Version        : " << vne::xwin::libraryVersion();
-        VNE_LOG_INFO << "Selected API   : " << toString(window.getWindowAPI());
+        VNE_LOG_INFO << "Selected API   : " << vne::xwin::toString(window.getWindowAPI());
         VNE_LOG_INFO << "Window size    : " << window.getWidth() << "x" << window.getHeight();
         VNE_LOG_INFO << "DPI scale      : " << window.getDpiScale();
         VNE_LOG_INFO << "Press ESC or close the window to exit.";
+        return true;
     }
 
     bool onFrame(float /*dt*/) override {

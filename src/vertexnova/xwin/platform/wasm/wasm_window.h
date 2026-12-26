@@ -10,97 +10,79 @@
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window.h"
-#include "event_emitter.h"
+#include "common/native_window.h"
 
-#ifdef __EMSCRIPTEN__
 #include <emscripten/html5.h>
-#endif
 
 #include <string>
 
 namespace vne::xwin {
 
-class WasmWindowManager;
+class WasmPlatform;
+class WindowController;
 
-class WasmWindow final : public IWindow {
+/**
+ * @brief One canvas. The first window uses the page's `#canvas`; with a `window.VneShell`, the
+ * shell creates a panel and a canvas for each window and decides where they sit.
+ */
+class WasmNativeWindow final : public INativeWindow {
    public:
-    WasmWindow();
-    ~WasmWindow() override;
+    WasmNativeWindow(WindowController& controller, WasmPlatform& platform) noexcept;
+    ~WasmNativeWindow() override;
 
-    void setEventOwner(WasmWindowManager* owner);
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override {}
+    void hide() override {}
 
-    void prepareInitialize(bool is_primary) noexcept { is_primary_ = is_primary; }
-
-    void initialize(const WindowDescriptor& descriptor) override;
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    void resize(uint32_t width, uint32_t height) override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setWindowLimits(const WindowLimits& limits) override;
+    void setTitle(const std::string& utf8_title) override;
+    void setMode(WindowMode mode, uint32_t monitor) override;
+    void setPosition(int32_t x, int32_t y) override;
+    void setSize(uint32_t width, uint32_t height) override;
+    void setLimits(const WindowLimits& /*limits*/) override {}
+    void setResizable(bool /*enabled*/) override {}
+    void setAlwaysOnTop(bool /*enabled*/) override {}
     void setCursor(WindowCursor cursor) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] uint32_t getFramebufferWidth() const noexcept override;
-    [[nodiscard]] uint32_t getFramebufferHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
+    void setIcon(std::span<const uint8_t> /*rgba*/, uint32_t /*width*/, uint32_t /*height*/) override {}
+    void minimize() override {}
+    void restore() override {}
 
-    void dispatchKeyDown(vne::events::KeyCode key, uint8_t mods, bool repeat);
-    void dispatchKeyUp(vne::events::KeyCode key, uint8_t mods);
-    void emitWindowFocus(bool focused);
-    [[nodiscard]] bool isPrimary() const noexcept { return is_primary_; }
-    [[nodiscard]] bool usesVneShell() const noexcept { return uses_vne_shell_; }
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
 
-#ifdef __EMSCRIPTEN__
-    void applyViewportSize(uint32_t css_width, uint32_t css_height, bool from_shell_layout = false);
-    [[nodiscard]] static bool queryBrowserViewport(int& out_width, int& out_height);
-    [[nodiscard]] static bool detectVneShell() noexcept;
-    [[nodiscard]] static bool detectLegacyCanvasShell() noexcept;
-
-    static EM_BOOL MouseDownCallback(int event_type, const EmscriptenMouseEvent* ev, void* ud);
-    static EM_BOOL MouseUpCallback(int event_type, const EmscriptenMouseEvent* ev, void* ud);
-    static EM_BOOL MouseMoveCallback(int event_type, const EmscriptenMouseEvent* ev, void* ud);
-    static EM_BOOL WheelCallback(int event_type, const EmscriptenWheelEvent* ev, void* ud);
-    static EM_BOOL TouchStartCallback(int event_type, const EmscriptenTouchEvent* ev, void* ud);
-    static EM_BOOL TouchEndCallback(int event_type, const EmscriptenTouchEvent* ev, void* ud);
-    static EM_BOOL TouchMoveCallback(int event_type, const EmscriptenTouchEvent* ev, void* ud);
-    static EM_BOOL TouchCancelCallback(int event_type, const EmscriptenTouchEvent* ev, void* ud);
-    static EM_BOOL FullscreenChangeCallback(int event_type, const EmscriptenFullscreenChangeEvent* ev, void* ud);
-#endif
+    // Used by WasmPlatform and the shell
+    [[nodiscard]] WindowController& controller() const noexcept { return controller_; }
+    [[nodiscard]] bool isPrimary() const noexcept { return primary_; }
+    void focusElement() const;
+    void pageResized();
+    void checkPixelRatio();
+    /** @brief Takes a new size in CSS pixels and fits the canvas drawing buffer to it. */
+    void applySize(uint32_t width, uint32_t height);
 
    private:
-#ifdef __EMSCRIPTEN__
-    [[nodiscard]] const char* canvasSelector() const noexcept { return canvas_selector_.c_str(); }
-    void registerCanvasCallbacks();
-    void unregisterCanvasCallbacks();
-#endif
+    static EM_BOOL mouseCallback(int event_type, const EmscriptenMouseEvent* event, void* user_data);
+    static EM_BOOL wheelCallback(int event_type, const EmscriptenWheelEvent* event, void* user_data);
+    static EM_BOOL touchCallback(int event_type, const EmscriptenTouchEvent* event, void* user_data);
+    static EM_BOOL fullscreenCallback(int event_type, const EmscriptenFullscreenChangeEvent* event, void* user_data);
 
-    const vne::events::WindowId id_ = IWindow::nextId();
-    WasmWindowManager* owner_ = nullptr;
-    WindowDescriptor desc_{};
-    bool initialized_ = false;
-    bool should_close_ = false;
+    void setCallbacks(bool enabled);
+
+    WindowController& controller_;
+    WasmPlatform& platform_;
+    int shell_id_ = 0;
+    std::string selector_;
+    bool created_ = false;
+    bool primary_ = false;
+    bool shell_ = false;
     bool fullscreen_ = false;
-    bool is_primary_ = false;
-    bool uses_vne_shell_ = false;
-    float applied_dpr_ = 0.0F;
-    std::string canvas_selector_;
-
-    // Declared last: binds to desc_ by reference.
-    EventEmitter events_{this, desc_};
+    bool pointer_disabled_ = false;
+    WindowMode requested_mode_ = WindowMode::eWindowed;
+    uint32_t width_ = 0;           ///< CSS pixels
+    uint32_t height_ = 0;          ///< CSS pixels
+    uint32_t windowed_width_ = 0;  ///< Size to return to from fullscreen
+    uint32_t windowed_height_ = 0;
+    float pixel_ratio_ = 0.0F;
+    double pointer_x_ = 0.0;
+    double pointer_y_ = 0.0;
 };
 
 }  // namespace vne::xwin

@@ -21,6 +21,7 @@
 #include "common/example_base.h"
 
 #include "vertexnova/events/events.h"
+#include "vertexnova/xwin/window_factory.h"
 
 #include <vertexnova/logging/logging.h>
 
@@ -172,12 +173,13 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
         return {"02 XWin Events - Comprehensive Input", 1000, 700};
     }
 
-    void onInit(vne::xwin::IWindow& /*window*/, vne::xwin::IWindowManager& mgr) override {
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
         VNE_LOG_INFO << "02_xwin_events demo ready.";
         VNE_LOG_INFO << "Try keyboard, mouse, touch, resize/focus/minimize, and hold movement keys.";
         VNE_LOG_INFO << "Every line below is one vne::events event.";
-        VNE_LOG_INFO << "Runner API: window=" << static_cast<int>(mgr.getPrimaryWindow()->getWindowAPI())
+        VNE_LOG_INFO << "Runner API: window=" << vne::xwin::toString(window.getWindowAPI())
                      << " platform=" << mgr.getPlatformInfo();
+        return true;
     }
 
     void onEvent(const vne::events::Event& event) override {
@@ -193,9 +195,9 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
                 if (!e) {
                     return;
                 }
-                VNE_LOG_INFO << "[KEY   ] " << std::left << std::setw(8) << "DOWN" << " " << std::setw(12)
-                             << keyName(e->keyCode()) << " mods: " << std::setw(14) << modNames(e->modifiers())
-                             << " repeat: no";
+                VNE_LOG_INFO << "[KEY   ] " << std::left << std::setw(8) << "DOWN"
+                             << " " << std::setw(12) << keyName(e->keyCode()) << " mods: " << std::setw(14)
+                             << modNames(e->modifiers()) << " repeat: no";
                 return;
             }
             case EventType::eKeyReleased: {
@@ -203,7 +205,8 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
                 if (!e) {
                     return;
                 }
-                VNE_LOG_INFO << "[KEY   ] " << std::left << std::setw(8) << "UP" << " " << keyName(e->keyCode());
+                VNE_LOG_INFO << "[KEY   ] " << std::left << std::setw(8) << "UP"
+                             << " " << keyName(e->keyCode());
                 return;
             }
             case EventType::eKeyRepeat: {
@@ -211,8 +214,8 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
                 if (!e) {
                     return;
                 }
-                VNE_LOG_INFO << "[KEY   ] " << std::left << std::setw(8) << "REPEAT" << " " << std::setw(12)
-                             << keyName(e->keyCode()) << " count: " << e->repeatCount();
+                VNE_LOG_INFO << "[KEY   ] " << std::left << std::setw(8) << "REPEAT"
+                             << " " << std::setw(12) << keyName(e->keyCode()) << " count: " << e->repeatCount();
                 return;
             }
             case EventType::eTextInput: {
@@ -220,7 +223,8 @@ class XwinEventsExample final : public vne::xwin::examples::ExampleBase {
                 if (!e) {
                     return;
                 }
-                VNE_LOG_INFO << "[TEXT  ] " << std::left << std::setw(8) << "INPUT" << " \"" << e->text() << "\"";
+                VNE_LOG_INFO << "[TEXT  ] " << std::left << std::setw(8) << "INPUT"
+                             << " \"" << e->text() << "\"";
                 return;
             }
             case EventType::eMouseButtonPressed:

@@ -1,7 +1,3 @@
-/*
- * Linux: if WAYLAND_DISPLAY is set and the Wayland backend is compiled, it is preferred
- * over X11; otherwise DISPLAY selects X11. Headless CI uses WindowAPI::eNullWindow.
- */
 /* ---------------------------------------------------------------------
  * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
  * Licensed under the Apache License, Version 2.0 (the "License")
@@ -17,107 +13,118 @@
 
 #include "vertexnova/xwin/xwin_version.h"
 
-#include "platform/null/null_window_manager.h"
+#include "common/last_error.h"
+#include "common/window_registry.h"
+#include "platform/null/null_platform.h"
 
 #if VNE_XWIN_HAS_WIN32
-#include "platform/win32/win32_window_manager.h"
+#include "platform/win32/win32_platform.h"
 #endif
 #if VNE_XWIN_HAS_COCOA
-#include "platform/cocoa/cocoa_window_manager.h"
+#include "platform/cocoa/cocoa_platform.h"
 #endif
 #if VNE_XWIN_HAS_X11
-#include "platform/linux/x11/x11_window_manager.h"
+#include "platform/linux/x11/x11_platform.h"
 #endif
 #if VNE_XWIN_HAS_WAYLAND
-#include "platform/linux/wayland/wayland_window_manager.h"
+#include "platform/linux/wayland/wayland_platform.h"
 #endif
 #if VNE_XWIN_HAS_WASM
-#include "platform/wasm/wasm_window_manager.h"
+#include "platform/wasm/wasm_platform.h"
 #endif
 #if VNE_XWIN_HAS_UIKIT
-#include "platform/uikit/uikit_window_manager.h"
+#include "platform/uikit/uikit_platform.h"
 #endif
 #if VNE_XWIN_HAS_ANDROID
-#include "platform/android/android_window_manager.h"
+#include "platform/android/android_platform.h"
 #endif
 
 #include "config.h"
+
+#include <vertexnova/logging/logging.h>
 
 #include <cstdlib>
 #include <sstream>
 
 namespace vne::xwin {
 namespace {
-/* thread_local in .cpp only: MSVC C2492 forbids thread_local static data on DLL-exported classes. */
-thread_local std::string g_window_factory_last_error;
-}  // namespace
+CREATE_VNE_LOGGER_CATEGORY("vne.xwin");
 
-std::shared_ptr<IWindowManager> WindowFactory::createWindowManager(WindowAPI window_api) {
-    clearLastError();
-    if (!isWindowAPISupported(window_api)) {
-        g_window_factory_last_error = "Requested window API is not supported in this build.";
-        return nullptr;
-    }
+/* thread_local in .cpp only: MSVC C2492 forbids thread_local static data on DLL-exported classes. */
+thread_local std::string g_last_error;
+
+std::unique_ptr<INativePlatform> makePlatform(WindowAPI window_api) {
     switch (window_api) {
         case WindowAPI::eNullWindow:
-            return std::make_shared<NullWindowManager>();
+            return std::make_unique<NullPlatform>();
 #if VNE_XWIN_HAS_WIN32
         case WindowAPI::eWin32Window:
-            return std::make_shared<Win32WindowManager>();
+            return std::make_unique<Win32Platform>();
 #endif
 #if VNE_XWIN_HAS_COCOA
         case WindowAPI::eCocoaWindow:
-            return std::make_shared<CocoaWindowManager>();
+            return std::make_unique<CocoaPlatform>();
 #endif
 #if VNE_XWIN_HAS_X11
         case WindowAPI::eX11Window:
-            return std::make_shared<X11WindowManager>();
+            return std::make_unique<X11Platform>();
 #endif
 #if VNE_XWIN_HAS_WAYLAND
         case WindowAPI::eWaylandWindow:
-            return std::make_shared<WaylandWindowManager>();
+            return std::make_unique<WaylandPlatform>();
 #endif
 #if VNE_XWIN_HAS_WASM
         case WindowAPI::eWasmWindow:
-            return std::make_shared<WasmWindowManager>();
+            return std::make_unique<WasmPlatform>();
 #endif
 #if VNE_XWIN_HAS_UIKIT
         case WindowAPI::eIosUikitWindow:
-            return std::make_shared<UIKitWindowManager>();
+            return std::make_unique<UIKitPlatform>();
 #endif
 #if VNE_XWIN_HAS_ANDROID
         case WindowAPI::eAndroidSurfaceWindow:
-            return std::make_shared<AndroidWindowManager>();
+            return std::make_unique<AndroidPlatform>();
 #endif
         default:
-            g_window_factory_last_error = "No factory mapping for this WindowAPI value.";
             return nullptr;
     }
 }
 
-std::shared_ptr<IWindowManager> WindowFactory::createWindowManager(WindowAPI window_api,
-                                                                   const std::string& properties) {
-    auto mgr = createWindowManager(window_api);
-    if (mgr) {
-        mgr->setProperties(properties);
-    }
-    return mgr;
+#if VNE_XWIN_HAS_WAYLAND
+bool hasEnvironment(const char* name) {
+    const char* value = std::getenv(name);
+    return value != nullptr && value[0] != '\0';
 }
-
-std::shared_ptr<IWindowManager> WindowFactory::createWindowManager() {
-    const WindowAPI api = getBestWindowAPIForPlatform();
-    if (auto mgr = createWindowManager(api)) {
-        return mgr;
-    }
-#if VNE_XWIN_HAS_NULL
-    g_window_factory_last_error = "Falling back to NullWindowManager after platform backend creation failed.";
-    return std::make_shared<NullWindowManager>();
-#else
-    return nullptr;
 #endif
+
+}  // namespace
+
+void setLastError(std::string message) {
+    g_last_error = std::move(message);
 }
 
-WindowAPI WindowFactory::getBestWindowAPIForPlatform() {
+std::shared_ptr<WindowManager> WindowFactory::createWindowManager(WindowAPI window_api) {
+    g_last_error.clear();
+    std::unique_ptr<INativePlatform> platform = makePlatform(window_api);
+    if (!platform) {
+        g_last_error = std::string(toString(window_api)) + " is not built into this library.";
+        return nullptr;
+    }
+    auto registry = std::make_unique<WindowRegistry>(std::move(platform));
+    std::string error;
+    if (!registry->connect(error)) {
+        g_last_error = error;
+        VNE_LOG_ERROR << "vne::xwin: " << toString(window_api) << ": " << error;
+        return nullptr;
+    }
+    return std::shared_ptr<WindowManager>(new WindowManager(std::move(registry)));
+}
+
+std::shared_ptr<WindowManager> WindowFactory::createWindowManager() {
+    return createWindowManager(getDefaultWindowAPI());
+}
+
+WindowAPI WindowFactory::getDefaultWindowAPI() {
 #if VNE_XWIN_HAS_WASM
     return WindowAPI::eWasmWindow;
 #elif VNE_XWIN_HAS_WIN32
@@ -128,137 +135,41 @@ WindowAPI WindowFactory::getBestWindowAPIForPlatform() {
     return WindowAPI::eIosUikitWindow;
 #elif VNE_XWIN_HAS_COCOA
     return WindowAPI::eCocoaWindow;
-#elif defined(__linux__)
-#if VNE_XWIN_HAS_WAYLAND || VNE_XWIN_HAS_X11
-    const auto env_nonempty = [](const char* v) { return v != nullptr && v[0] != '\0'; };
-#if VNE_XWIN_HAS_WAYLAND
-    const bool prefer_wl = env_nonempty(std::getenv("WAYLAND_DISPLAY"));
-#endif
-#if VNE_XWIN_HAS_X11
-    const bool prefer_x = env_nonempty(std::getenv("DISPLAY"));
-#endif
-#if VNE_XWIN_HAS_WAYLAND
-    if (prefer_wl) {
-        return WindowAPI::eWaylandWindow;
-    }
-#endif
-#if VNE_XWIN_HAS_X11
-    if (prefer_x) {
-        return WindowAPI::eX11Window;
-    }
-#endif
-#if VNE_XWIN_HAS_WAYLAND
+#elif VNE_XWIN_HAS_WAYLAND && VNE_XWIN_HAS_X11
+    return hasEnvironment("WAYLAND_DISPLAY") ? WindowAPI::eWaylandWindow : WindowAPI::eX11Window;
+#elif VNE_XWIN_HAS_WAYLAND
     return WindowAPI::eWaylandWindow;
 #elif VNE_XWIN_HAS_X11
     return WindowAPI::eX11Window;
-#endif
-#else
-    return WindowAPI::eNullWindow;
-#endif
 #else
     return WindowAPI::eNullWindow;
 #endif
 }
 
-bool WindowFactory::isWindowAPISupported(WindowAPI window_api) {
-    switch (window_api) {
-        case WindowAPI::eNullWindow:
-            return VNE_XWIN_HAS_NULL != 0;
+std::vector<WindowAPI> WindowFactory::getAvailableWindowAPIs() {
+    std::vector<WindowAPI> apis = {WindowAPI::eNullWindow};
 #if VNE_XWIN_HAS_WIN32
-        case WindowAPI::eWin32Window:
-            return true;
+    apis.push_back(WindowAPI::eWin32Window);
 #endif
 #if VNE_XWIN_HAS_COCOA
-        case WindowAPI::eCocoaWindow:
-            return true;
+    apis.push_back(WindowAPI::eCocoaWindow);
 #endif
 #if VNE_XWIN_HAS_X11
-        case WindowAPI::eX11Window:
-            return true;
+    apis.push_back(WindowAPI::eX11Window);
 #endif
 #if VNE_XWIN_HAS_WAYLAND
-        case WindowAPI::eWaylandWindow:
-            return true;
+    apis.push_back(WindowAPI::eWaylandWindow);
 #endif
 #if VNE_XWIN_HAS_WASM
-        case WindowAPI::eWasmWindow:
-            return true;
+    apis.push_back(WindowAPI::eWasmWindow);
 #endif
 #if VNE_XWIN_HAS_UIKIT
-        case WindowAPI::eIosUikitWindow:
-            return true;
+    apis.push_back(WindowAPI::eIosUikitWindow);
 #endif
 #if VNE_XWIN_HAS_ANDROID
-        case WindowAPI::eAndroidSurfaceWindow:
-            return true;
+    apis.push_back(WindowAPI::eAndroidSurfaceWindow);
 #endif
-        default:
-            return false;
-    }
-}
-
-std::string WindowFactory::getSupportedWindowAPIs() {
-    std::ostringstream o;
-    bool first = true;
-    auto add = [&](const char* name) {
-        if (!first) {
-            o << ", ";
-        }
-        first = false;
-        o << name;
-    };
-    if (VNE_XWIN_HAS_NULL) {
-        add("eNullWindow");
-    }
-#if VNE_XWIN_HAS_WIN32
-    add("eWin32Window");
-#endif
-#if VNE_XWIN_HAS_COCOA
-    add("eCocoaWindow");
-#endif
-#if VNE_XWIN_HAS_X11
-    add("eX11Window");
-#endif
-#if VNE_XWIN_HAS_WAYLAND
-    add("eWaylandWindow");
-#endif
-#if VNE_XWIN_HAS_WASM
-    add("eWasmWindow");
-#endif
-#if VNE_XWIN_HAS_UIKIT
-    add("eIosUikitWindow");
-#endif
-#if VNE_XWIN_HAS_ANDROID
-    add("eAndroidSurfaceWindow");
-#endif
-    return o.str();
-}
-
-std::string WindowFactory::getWindowAPIInfo(WindowAPI window_api) {
-    switch (window_api) {
-        case WindowAPI::eNullWindow:
-            return "Null backend for headless tests and CI.";
-        case WindowAPI::eWin32Window:
-            return "Microsoft Win32 HWND window.";
-        case WindowAPI::eCocoaWindow:
-            return "macOS AppKit NSWindow / NSView.";
-        case WindowAPI::eX11Window:
-            return "Linux X11 (Xlib) window.";
-        case WindowAPI::eWaylandWindow:
-            return "Linux Wayland wl_surface + xdg-shell toplevel.";
-        case WindowAPI::eIosUikitWindow:
-            return "iOS UIKit UIView surface host.";
-        case WindowAPI::eAndroidSurfaceWindow:
-            return "Android ANativeWindow via descriptor.platform_data.";
-        case WindowAPI::eWasmWindow:
-            return "Emscripten HTML5 canvas host.";
-        default:
-            return "Unknown or unimplemented window API.";
-    }
-}
-
-std::string WindowFactory::getWindowAPICapabilities(WindowAPI window_api) {
-    return getWindowAPIInfo(window_api);
+    return apis;
 }
 
 std::string WindowFactory::getVersion() {
@@ -267,20 +178,39 @@ std::string WindowFactory::getVersion() {
 
 std::string WindowFactory::getBuildInfo() {
     std::ostringstream o;
-    o << PROJECT_NAME << " " << PROJECT_VERSION << " | APIs: " << getSupportedWindowAPIs();
+    o << PROJECT_NAME << " " << PROJECT_VERSION << " | APIs: ";
+    bool first = true;
+    for (const WindowAPI api : getAvailableWindowAPIs()) {
+        o << (first ? "" : ", ") << toString(api);
+        first = false;
+    }
     return o.str();
 }
 
-bool WindowFactory::isAvailable() {
-    return true;
-}
-
 std::string WindowFactory::getLastError() {
-    return g_window_factory_last_error;
+    return g_last_error;
 }
 
-void WindowFactory::clearLastError() {
-    g_window_factory_last_error.clear();
+const char* toString(WindowAPI window_api) noexcept {
+    switch (window_api) {
+        case WindowAPI::eNullWindow:
+            return "eNullWindow";
+        case WindowAPI::eWin32Window:
+            return "eWin32Window";
+        case WindowAPI::eCocoaWindow:
+            return "eCocoaWindow";
+        case WindowAPI::eX11Window:
+            return "eX11Window";
+        case WindowAPI::eWaylandWindow:
+            return "eWaylandWindow";
+        case WindowAPI::eIosUikitWindow:
+            return "eIosUikitWindow";
+        case WindowAPI::eAndroidSurfaceWindow:
+            return "eAndroidSurfaceWindow";
+        case WindowAPI::eWasmWindow:
+            return "eWasmWindow";
+    }
+    return "Unknown";
 }
 
 }  // namespace vne::xwin

@@ -43,6 +43,12 @@ struct ExampleConfig {
     uint32_t height = 600U;
     bool enable_events = true;
     bool enable_input = true;
+    /** Desktop loop sleeps to about 60 Hz. Renderers that pace themselves with vsync turn this off. */
+    bool cap_frame_rate = true;
+    /** Show the desktop through pixels drawn with alpha < 1. */
+    bool transparent = false;
+    /** The example draws the main window itself. Otherwise the runner fills it with a plain color. */
+    bool owns_rendering = false;
 };
 
 class ExampleBase {
@@ -54,9 +60,9 @@ class ExampleBase {
 
     /**
      * Called after the window and window manager are created.
-     * Set up event callbacks, load resources, etc.
+     * Set up state, load resources, etc. Return false to abort the example.
      */
-    virtual void onInit(vne::xwin::IWindow& /*window*/, vne::xwin::IWindowManager& /*mgr*/) {}
+    virtual bool onInit(vne::xwin::Window& /*window*/, vne::xwin::WindowManager& /*mgr*/) { return true; }
 
     /**
      * Called every frame with the elapsed time in seconds.
@@ -67,7 +73,10 @@ class ExampleBase {
     /** Called whenever a structured vne::events event is dispatched. */
     virtual void onEvent(const vne::events::Event& /*event*/) {}
 
-    /** Called once when the example is about to be destroyed. */
+    /**
+     * Called once before the example is destroyed, if onInit() was called. All windows still exist,
+     * so release graphics objects here.
+     */
     virtual void onShutdown() {}
 };
 

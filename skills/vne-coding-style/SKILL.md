@@ -21,7 +21,7 @@ about a submodule.
 | Construct | Style | Example |
 |-----------|-------|---------|
 | Classes / Structs | PascalCase | `WindowFactory`, `NativeWindowHandle` |
-| Interface classes | `I` + PascalCase | `IWindow`, `IWindowManager` |
+| Interface classes | `I` + PascalCase | `INativeWindow`, `INativePlatform` |
 | Enums | PascalCase | `WindowAPI`, `WindowMode` |
 | Enum values | `e` + PascalCase, explicit value | `eNullWindow = 0`, `eCocoaWindow = 21` |
 | Type aliases | PascalCase, no `T` prefix | `WindowPosition` |
@@ -78,7 +78,7 @@ CMake and export macros for this library use `VNE_XWIN_*` (not `VNE_GFX_*`).
 - Import order: `#include` C++ headers, then `#import` Objective-C headers, then
   system frameworks. ARC is on; no manual `retain`/`release`.
 - Native pointers stored in `NativeWindowHandle` are non-owning; the backend
-  `IWindow` retains the AppKit/UIKit objects.
+  `Window` retains the AppKit/UIKit objects.
 
 ## 7. Documentation and prose
 

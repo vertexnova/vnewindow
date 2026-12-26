@@ -10,43 +10,44 @@
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window.h"
+#include "common/native_window.h"
 
 namespace vne::xwin {
 
-class NullWindow final : public IWindow {
-   public:
-    NullWindow() = default;
-    ~NullWindow() override = default;
+class NullPlatform;
+class WindowController;
 
-    void initialize(const WindowDescriptor& descriptor) override;
-    void swapBuffers() override;
-    void setTitle(const std::string& title) override;
-    void setWindowMode(WindowMode mode) override;
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override;
-    void setFullscreen(bool enabled) override;
-    [[nodiscard]] bool isFullscreen() const noexcept override;
-    void minimize() override;
-    void maximize() override;
-    void restore() override;
-    void setWindowLimits(const WindowLimits& limits) override;
+/** @brief Headless window: every request succeeds at once and is reported straight back. */
+class NullNativeWindow final : public INativeWindow {
+   public:
+    NullNativeWindow(WindowController& controller, NullPlatform& platform) noexcept;
+    ~NullNativeWindow() override;
+
+    [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
+    void destroy() override;
+    void show() override;
+    void hide() override;
+
+    void setTitle(const std::string& utf8_title) override;
+    void setMode(WindowMode mode, uint32_t monitor) override;
+    void setPosition(int32_t x, int32_t y) override;
+    void setSize(uint32_t width, uint32_t height) override;
+    void setLimits(const WindowLimits& limits) override;
+    void setResizable(bool enabled) override;
+    void setAlwaysOnTop(bool enabled) override;
     void setCursor(WindowCursor cursor) override;
-    void setPosition(int x, int y) override;
-    [[nodiscard]] WindowPosition getPosition() const override;
-    void resize(uint32_t width, uint32_t height) override;
-    void close() override;
-    [[nodiscard]] bool isOpen() const noexcept override;
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return id_; }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override;
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override;
-    [[nodiscard]] int getWidth() const noexcept override;
-    [[nodiscard]] int getHeight() const noexcept override;
-    [[nodiscard]] float getDpiScale() const noexcept override;
+    void setIcon(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) override;
+    void minimize() override;
+    void restore() override;
+
+    [[nodiscard]] NativeWindowHandle nativeHandle() const override;
+
+    /** @brief Stands in for the window system's focus change. */
+    void setFocused(bool focused);
 
    private:
-    const vne::events::WindowId id_ = IWindow::nextId();
-    WindowDescriptor descriptor_{};
-    bool open_ = false;
+    WindowController& controller_;
+    NullPlatform& platform_;
 };
 
 }  // namespace vne::xwin

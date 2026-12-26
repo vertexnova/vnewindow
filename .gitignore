@@ -94,3 +94,5 @@ CMakeLists.txt.user
 .grok/
 .grok/
 .grok/
+
+*.vscode/

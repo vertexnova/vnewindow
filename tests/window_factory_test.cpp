@@ -34,7 +34,7 @@ TEST_F(WindowFactoryTest, getBuildInfo) {
 TEST_F(WindowFactoryTest, NullBackendOpenWindow) {
     auto mgr = WindowFactory::createWindowManager(WindowAPI::eNullWindow);
     ASSERT_NE(mgr, nullptr);
-    EXPECT_TRUE(mgr->initialize());
+    EXPECT_TRUE(mgr->isInitialized());
     auto w = mgr->openWindow("test", 64, 48);
     ASSERT_NE(w, nullptr);
     EXPECT_TRUE(w->isOpen());
@@ -44,12 +44,9 @@ TEST_F(WindowFactoryTest, NullBackendOpenWindow) {
 
 namespace {
 
-bool try_desktop_smoke(WindowAPI api) {
+[[maybe_unused]] bool try_desktop_smoke(WindowAPI api) {
     auto mgr = WindowFactory::createWindowManager(api);
     if (!mgr) {
-        return false;
-    }
-    if (!mgr->initialize()) {
         return false;
     }
     auto w = mgr->openWindow("vnexwin_smoke", 32, 32);

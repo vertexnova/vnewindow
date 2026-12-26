@@ -12,646 +12,417 @@
 #include "wasm_window.h"
 
 #include "wasm_map_key.h"
-#include "wasm_window_manager.h"
-#include "event_emitter.h"
+#include "wasm_platform.h"
+
+#include "common/window_controller.h"
 
 #include "vertexnova/xwin/wasm_canvas_transfer.h"
+
+#include <emscripten/em_js.h>
+#include <emscripten/emscripten.h>
 
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/em_js.h>
-#include <emscripten/emscripten.h>
-#include <emscripten/html5.h>
+// clang-format off
+EM_JS(int, vne_xwin_has_element, (const char* selector), {
+    return (typeof document != 'undefined' && document.querySelector(UTF8ToString(selector))) ? 1 : 0;
+});
 
-EM_JS(void, vne_xwin_wasm_apply_cursor_css, (const char* selector, const char* css_cstr), {
-    var s = UTF8ToString(css_cstr);
-    var sel = UTF8ToString(selector);
+EM_JS(void, vne_xwin_set_cursor_css, (const char* selector, const char* cursor), {
+    var canvas = (typeof document != 'undefined') ? document.querySelector(UTF8ToString(selector)) : null;
+    if (canvas) {
+        canvas.style.cursor = UTF8ToString(cursor);
+    }
+});
+
+EM_JS(void, vne_xwin_focus_element, (const char* selector), {
+    var canvas = (typeof document != 'undefined') ? document.querySelector(UTF8ToString(selector)) : null;
+    if (canvas && canvas.focus) {
+        canvas.focus();
+    }
+});
+
+/** Width (or height) of the area a page without a shell offers its canvas, in CSS pixels. */
+EM_JS(int, vne_xwin_viewport, (int want_height), {
     if (typeof document !== 'undefined') {
-        var c = document.querySelector(sel);
-        if (c) {
-            c.style.cursor = s;
+        var ids = ['canvas-wrap', 'vne-desktop'];
+        for (var i = 0; i < ids.length; ++i) {
+            var element = document.getElementById(ids[i]);
+            var side = element ? (want_height ? element.clientHeight : element.clientWidth) : 0;
+            if (side > 0) {
+                return side | 0;
+            }
         }
     }
+    return (typeof window !== 'undefined') ? ((want_height ? window.innerHeight : window.innerWidth) | 0) : 0;
 });
 
-EM_JS(void, vne_xwin_shell_create_window,
-      (int id, const char* title, int w, int h, int x, int y, int is_primary),
-      {
-          if (typeof window.VneShell !== 'undefined') {
-              window.VneShell.createWindow(id, UTF8ToString(title), w, h, x, y, is_primary !== 0);
-          }
-      });
-
-EM_JS(void, vne_xwin_shell_close_window, (int id), {
-    if (typeof window.VneShell !== 'undefined') {
-        window.VneShell.closeWindow(id);
+EM_JS(void, vne_xwin_shell_create_window, (int id, const char* title, int w, int h, int x, int y, int primary), {
+    window.VneShell.createWindow(id, UTF8ToString(title), w, h, x, y, primary !== 0);
+});
+EM_JS(void, vne_xwin_shell_close_window, (int id), { window.VneShell.closeWindow(id); });
+EM_JS(void, vne_xwin_shell_focus_window, (int id), { window.VneShell.focusWindow(id); });
+EM_JS(void, vne_xwin_shell_set_title, (int id, const char* title), { window.VneShell.setTitle(id, UTF8ToString(title)); });
+EM_JS(void, vne_xwin_shell_set_position, (int id, int x, int y), { window.VneShell.setPosition(id, x, y); });
+EM_JS(void, vne_xwin_shell_set_size, (int id, int w, int h), { window.VneShell.setSize(id, w, h); });
+EM_JS(int, vne_xwin_shell_content_side, (int id, int want_height), {
+    if (!window.VneShell.getContentSize) {
+        return 0;
     }
+    var size = window.VneShell.getContentSize(id);
+    return (want_height ? size.height : size.width) | 0;
 });
-
-EM_JS(void, vne_xwin_shell_focus_window_impl, (int id), {
-    if (typeof window.VneShell !== 'undefined') {
-        window.VneShell.focusWindow(id);
-    }
-});
-
-extern "C" void vne_xwin_shell_focus_window(int id) {
-    vne_xwin_shell_focus_window_impl(id);
-}
-
-EM_JS(void, vne_xwin_shell_set_title, (int id, const char* title), {
-    if (typeof window.VneShell !== 'undefined') {
-        window.VneShell.setTitle(id, UTF8ToString(title));
-    }
-});
-
-EM_JS(void, vne_xwin_shell_set_position, (int id, int x, int y), {
-    if (typeof window.VneShell !== 'undefined') {
-        window.VneShell.setPosition(id, x, y);
-    }
-});
-
-EM_JS(void, vne_xwin_shell_set_size, (int id, int w, int h), {
-    if (typeof window.VneShell !== 'undefined') {
-        window.VneShell.setSize(id, w, h);
-    }
-});
-
-EM_JS(int, vne_xwin_shell_content_width, (int id), {
-    if (typeof window.VneShell !== 'undefined' && window.VneShell.getContentSize) {
-        return window.VneShell.getContentSize(id).width | 0;
-    }
-    return 0;
-});
-
-EM_JS(int, vne_xwin_shell_content_height, (int id), {
-    if (typeof window.VneShell !== 'undefined' && window.VneShell.getContentSize) {
-        return window.VneShell.getContentSize(id).height | 0;
-    }
-    return 0;
-});
-#endif
+// clang-format on
 
 namespace vne::xwin {
-
-#ifdef __EMSCRIPTEN__
 namespace {
-/**
- * Live windows by shell id. The shell owns layout, so when it re-tiles it must tell each window
- * its new content size; that call arrives from JS with only an id to go on.
- */
-std::unordered_map<int, WasmWindow*> g_shell_windows;
+
+/** The shell lays windows out and reports each new size from JavaScript with only an id. */
+std::unordered_map<int, WasmNativeWindow*>& shellWindows() {
+    static std::unordered_map<int, WasmNativeWindow*> windows;
+    return windows;
+}
+
+/** A browser reports the wheel in pixels, lines or pages; events carry wheel notches. */
+float wheelNotches(double delta, unsigned long mode) {
+    constexpr double kPixelsPerNotch = 100.0;
+    constexpr double kLinesPerNotch = 3.0;
+    const double per_notch = mode == DOM_DELTA_PIXEL ? kPixelsPerNotch : mode == DOM_DELTA_LINE ? kLinesPerNotch : 1.0;
+    return static_cast<float>(delta / per_notch);
+}
+
+bool shellContentSize(int id, uint32_t& width, uint32_t& height) {
+    const int w = vne_xwin_shell_content_side(id, 0);
+    const int h = vne_xwin_shell_content_side(id, 1);
+    if (w <= 0 || h <= 0) {
+        return false;
+    }
+    width = static_cast<uint32_t>(w);
+    height = static_cast<uint32_t>(h);
+    return true;
+}
+
 }  // namespace
 
 extern "C" EMSCRIPTEN_KEEPALIVE void vne_xwin_on_shell_resize(int id, int width, int height) {
-    const auto it = g_shell_windows.find(id);
-    if (it == g_shell_windows.end() || it->second == nullptr || width <= 0 || height <= 0) {
-        return;  // Unknown id: a window still initializing, or already gone. Both are benign.
+    const auto it = shellWindows().find(id);
+    // Unknown ids are windows still being created, or already gone.
+    if (it != shellWindows().end() && width > 0 && height > 0) {
+        it->second->applySize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     }
-    it->second->applyViewportSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height), true);
-}
-#endif
-
-namespace {
-#ifdef __EMSCRIPTEN__
-[[nodiscard]] bool isValidMouseButton(vne::events::MouseButton button) noexcept {
-    return static_cast<uint8_t>(button) <= static_cast<uint8_t>(vne::events::MouseButton::eLast);
-}
-#endif
-}  // namespace
-
-WasmWindow::WasmWindow() = default;
-
-WasmWindow::~WasmWindow() {
-#ifdef __EMSCRIPTEN__
-    g_shell_windows.erase(static_cast<int>(id_));
-#endif
-#ifdef __EMSCRIPTEN__
-    unregisterCanvasCallbacks();
-#endif
 }
 
-void WasmWindow::setEventOwner(WasmWindowManager* owner) {
-    owner_ = owner;
-}
+// -------------------------------------------------------------------------------------------------
+// Browser events
+// -------------------------------------------------------------------------------------------------
 
-void WasmWindow::initialize(const WindowDescriptor& descriptor) {
-    desc_ = descriptor;
-#ifdef __EMSCRIPTEN__
-    const int dom_id = static_cast<int>(id_);
-    const bool legacy_shell = is_primary_ && detectLegacyCanvasShell();
-    if (!is_primary_ && !detectVneShell()) {
-        should_close_ = true;
-        return;
+EM_BOOL WasmNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEvent* event, void* user_data) {
+    auto* window = static_cast<WasmNativeWindow*>(user_data);
+    if (window == nullptr || event == nullptr) {
+        return EM_FALSE;
     }
+    WindowController& controller = window->controller_;
+    const uint8_t modifiers = mapEmscriptenModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
 
-    uses_vne_shell_ = !legacy_shell && detectVneShell();
-    if (uses_vne_shell_) {
-        vne_xwin_shell_create_window(dom_id,
-                                     desc_.title.c_str(),
-                                     static_cast<int>(desc_.size.width),
-                                     static_cast<int>(desc_.size.height),
-                                     desc_.position.x,
-                                     desc_.position.y,
-                                     is_primary_ ? 1 : 0);
-    }
-
-    canvas_selector_ = is_primary_ ? "#canvas" : ("#canvas-" + std::to_string(dom_id));
-
-    registerCanvasCallbacks();
-
-    // Prefer the shell's laid-out content size (fill mode = desktop minus titlebar).
-    // Falling back to the requested size avoids the old left-anchored 640x480 chip.
-    uint32_t css_w = desc_.size.width;
-    uint32_t css_h = desc_.size.height;
-    if (uses_vne_shell_) {
-        const int content_w = vne_xwin_shell_content_width(dom_id);
-        const int content_h = vne_xwin_shell_content_height(dom_id);
-        if (content_w > 0 && content_h > 0) {
-            css_w = static_cast<uint32_t>(content_w);
-            css_h = static_cast<uint32_t>(content_h);
+    EmscriptenPointerlockChangeEvent lock{};
+    if (window->pointer_disabled_ && emscripten_get_pointerlock_status(&lock) == EMSCRIPTEN_RESULT_SUCCESS
+        && lock.isActive) {
+        // A locked pointer only reports movement; keep it inside the window.
+        if (event_type == EMSCRIPTEN_EVENT_MOUSEMOVE) {
+            window->pointer_x_ = std::clamp(window->pointer_x_ + event->movementX, 0.0, window->width_ - 1.0);
+            window->pointer_y_ = std::clamp(window->pointer_y_ + event->movementY, 0.0, window->height_ - 1.0);
         }
-    } else if (is_primary_) {
-        int vp_w = 0;
-        int vp_h = 0;
-        if (queryBrowserViewport(vp_w, vp_h) && vp_w > 0 && vp_h > 0) {
-            css_w = std::min(css_w, static_cast<uint32_t>(vp_w));
-            css_h = std::min(css_h, static_cast<uint32_t>(vp_h));
-        }
-    }
-    applyViewportSize(css_w, css_h);
-#endif
-#ifdef __EMSCRIPTEN__
-    g_shell_windows[dom_id] = this;
-#endif
-    initialized_ = true;
-    should_close_ = false;
-}
-
-void WasmWindow::registerCanvasCallbacks() {
-    const char* sel = canvasSelector();
-    emscripten_set_mousedown_callback(sel, this, 1, &WasmWindow::MouseDownCallback);
-    emscripten_set_mouseup_callback(sel, this, 1, &WasmWindow::MouseUpCallback);
-    emscripten_set_mousemove_callback(sel, this, 1, &WasmWindow::MouseMoveCallback);
-    emscripten_set_wheel_callback(sel, this, 1, &WasmWindow::WheelCallback);
-    emscripten_set_touchstart_callback(sel, this, 1, &WasmWindow::TouchStartCallback);
-    emscripten_set_touchend_callback(sel, this, 1, &WasmWindow::TouchEndCallback);
-    emscripten_set_touchmove_callback(sel, this, 1, &WasmWindow::TouchMoveCallback);
-    emscripten_set_touchcancel_callback(sel, this, 1, &WasmWindow::TouchCancelCallback);
-    emscripten_set_fullscreenchange_callback(sel, this, 1, &WasmWindow::FullscreenChangeCallback);
-}
-
-void WasmWindow::unregisterCanvasCallbacks() {
-    if (canvas_selector_.empty()) {
-        return;
-    }
-    const char* sel = canvasSelector();
-    emscripten_set_mousedown_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_mouseup_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_mousemove_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_wheel_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_touchstart_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_touchend_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_touchmove_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_touchcancel_callback(sel, nullptr, 0, nullptr);
-    emscripten_set_fullscreenchange_callback(sel, nullptr, 0, nullptr);
-}
-
-void WasmWindow::dispatchKeyDown(const vne::events::KeyCode key, const uint8_t mods, const bool repeat) {
-    events_.keyDown(key, mods, repeat);
-}
-
-void WasmWindow::dispatchKeyUp(const vne::events::KeyCode key, const uint8_t mods) {
-    events_.keyUp(key, mods);
-}
-
-void WasmWindow::emitWindowFocus(const bool focused) {
-    events_.windowFocus(focused);
-}
-
-// ---------------------------------------------------------------------------
-// Static Emscripten callbacks
-// ---------------------------------------------------------------------------
-
-#ifdef __EMSCRIPTEN__
-
-bool WasmWindow::detectVneShell() noexcept {
-    // `!==` inside EM_ASM is lexed as C++ (`!=` then `=`) and reflowed apart, which emits the
-    // invalid `!= =` and breaks module init. `typeof` yields a string, so `!=` is equivalent to
-    // `!==` here and is used instead.
-    //
-    // The directive below must stay on a line of its own: clang-format only honours the exact
-    // comment `clang-format off`, so appending an explanation to it silently disables the guard.
-    // clang-format off
-    return EM_ASM_INT({ return (typeof window != 'undefined' && window.VneShell) ? 1 : 0; }) != 0;
-    // clang-format on
-}
-
-bool WasmWindow::detectLegacyCanvasShell() noexcept {
-    // See detectVneShell() above for why this stays on one line and uses `!=`.
-    // clang-format off
-    return EM_ASM_INT({ return (typeof document != 'undefined' && document.getElementById('canvas')) ? 1 : 0; }) != 0;
-    // clang-format on
-}
-
-bool WasmWindow::queryBrowserViewport(int& out_width, int& out_height) {
-    out_width = EM_ASM_INT({
-        if (typeof document !== 'undefined') {
-            var wrap = document.getElementById('canvas-wrap');
-            if (wrap && wrap.clientWidth > 0) {
-                return wrap.clientWidth | 0;
-            }
-            var desktop = document.getElementById('vne-desktop');
-            if (desktop && desktop.clientWidth > 0) {
-                return desktop.clientWidth | 0;
-            }
-        }
-        return (window && window.innerWidth) ? (window.innerWidth | 0) : 0;
-    });
-    out_height = EM_ASM_INT({
-        if (typeof document !== 'undefined') {
-            var wrap = document.getElementById('canvas-wrap');
-            if (wrap && wrap.clientHeight > 0) {
-                return wrap.clientHeight | 0;
-            }
-            var desktop = document.getElementById('vne-desktop');
-            if (desktop && desktop.clientHeight > 0) {
-                return desktop.clientHeight | 0;
-            }
-        }
-        return (window && window.innerHeight) ? (window.innerHeight | 0) : 0;
-    });
-    return out_width > 0 && out_height > 0;
-}
-
-void WasmWindow::applyViewportSize(const uint32_t css_width, const uint32_t css_height, const bool from_shell_layout) {
-    if (css_width == 0 || css_height == 0 || canvas_selector_.empty()) {
-        return;
-    }
-
-    const uint32_t width = css_width;
-    const uint32_t height = css_height;
-
-    const float dpr = static_cast<float>(emscripten_get_device_pixel_ratio());
-    const bool size_unchanged = width == desc_.size.width && height == desc_.size.height && dpr == applied_dpr_;
-
-    // After OffscreenCanvas transfer the HTML canvas is a placeholder: shell setSize /
-    // emscripten_set_canvas_element_size re-enter until the JS stack overflows (Safari).
-    // Layout stays on #canvas-wrap; drawing-buffer size is owned by GPUCanvasContext.configure.
-    const bool transferred = vne::xwin::canvasControlTransferred();
-
-    // Explicit resize must reach the shell even when the panel already matches; shell layout
-    // callbacks already carry the laid-out content box and must not re-request it.
-    if (!transferred && uses_vne_shell_ && !from_shell_layout) {
-        vne_xwin_shell_set_size(static_cast<int>(id_), static_cast<int>(width), static_cast<int>(height));
-    }
-
-    if (size_unchanged) {
-        return;
-    }
-
-    desc_.size.width = width;
-    desc_.size.height = height;
-    applied_dpr_ = dpr;
-
-    // Round, do not truncate: the page shell and queryWasmCanvasFramebufferExtent() both round
-    // css * dpr. At a fractional ratio (1.25/1.5, or any browser zoom level) truncating here lands
-    // one pixel below what they compute, and the disagreement shows up as the canvas and the
-    // swapchain trading reconfigures every frame.
-    if (!transferred) {
-        const int backing_w = static_cast<int>(std::lround(static_cast<double>(width) * static_cast<double>(dpr)));
-        const int backing_h = static_cast<int>(std::lround(static_cast<double>(height) * static_cast<double>(dpr)));
-        // CSS size is owned by the shell (.fills / flex); only set the framebuffer.
-        if (!uses_vne_shell_) {
-            emscripten_set_element_css_size(canvasSelector(), static_cast<double>(width), static_cast<double>(height));
-        }
-        emscripten_set_canvas_element_size(canvasSelector(), backing_w, backing_h);
-    }
-
-    events_.windowResize(width, height);
-    events_.windowDpiChanged(dpr);
-}
-
-EM_BOOL WasmWindow::MouseDownCallback(int /*event_type*/, const EmscriptenMouseEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    if (self->owner_) {
-        self->owner_->focusWindowFromCanvas(self);
-    }
-    const vne::events::MouseButton btn = mapEmscriptenMouseButton(static_cast<unsigned short>(ev->button));
-    if (!isValidMouseButton(btn)) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    self->events_.mouseButton(btn, true, static_cast<double>(ev->targetX), static_cast<double>(ev->targetY), mods);
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::MouseUpCallback(int /*event_type*/, const EmscriptenMouseEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    const vne::events::MouseButton btn = mapEmscriptenMouseButton(static_cast<unsigned short>(ev->button));
-    if (!isValidMouseButton(btn)) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    self->events_.mouseButton(btn, false, static_cast<double>(ev->targetX), static_cast<double>(ev->targetY), mods);
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::MouseMoveCallback(int /*event_type*/, const EmscriptenMouseEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    self->events_.mouseMove(static_cast<double>(ev->targetX), static_cast<double>(ev->targetY), mods);
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::WheelCallback(int /*event_type*/, const EmscriptenWheelEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    // deltaX/deltaY are in CSS pixels (deltaMode=0); normalise to scroll steps
-    const uint8_t mods =
-        mapEmscriptenModifiers(ev->mouse.shiftKey, ev->mouse.ctrlKey, ev->mouse.altKey, ev->mouse.metaKey);
-    self->events_.mouseScroll(static_cast<float>(-ev->deltaX / 100.0),
-                              static_cast<float>(-ev->deltaY / 100.0),
-                              static_cast<double>(ev->mouse.targetX),
-                              static_cast<double>(ev->mouse.targetY),
-                              mods);
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::TouchStartCallback(int /*event_type*/, const EmscriptenTouchEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    for (int i = 0; i < ev->numTouches; ++i) {
-        const EmscriptenTouchPoint& tp = ev->touches[i];
-        if (!tp.isChanged) {
-            continue;
-        }
-        self->events_.touch(static_cast<uint32_t>(tp.identifier),
-                            static_cast<double>(tp.targetX),
-                            static_cast<double>(tp.targetY),
-                            TouchPhase::eDown,
-                            mods);
-    }
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::TouchEndCallback(int /*event_type*/, const EmscriptenTouchEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    for (int i = 0; i < ev->numTouches; ++i) {
-        const EmscriptenTouchPoint& tp = ev->touches[i];
-        if (!tp.isChanged) {
-            continue;
-        }
-        self->events_.touch(static_cast<uint32_t>(tp.identifier),
-                            static_cast<double>(tp.targetX),
-                            static_cast<double>(tp.targetY),
-                            TouchPhase::eUp,
-                            mods);
-    }
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::TouchMoveCallback(int /*event_type*/, const EmscriptenTouchEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    for (int i = 0; i < ev->numTouches; ++i) {
-        const EmscriptenTouchPoint& tp = ev->touches[i];
-        if (!tp.isChanged) {
-            continue;
-        }
-        self->events_.touch(static_cast<uint32_t>(tp.identifier),
-                            static_cast<double>(tp.targetX),
-                            static_cast<double>(tp.targetY),
-                            TouchPhase::eMove,
-                            mods);
-    }
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::TouchCancelCallback(int /*event_type*/, const EmscriptenTouchEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    const uint8_t mods = mapEmscriptenModifiers(ev->shiftKey, ev->ctrlKey, ev->altKey, ev->metaKey);
-    for (int i = 0; i < ev->numTouches; ++i) {
-        const EmscriptenTouchPoint& tp = ev->touches[i];
-        if (!tp.isChanged) {
-            continue;
-        }
-        self->events_.touch(static_cast<uint32_t>(tp.identifier),
-                            static_cast<double>(tp.targetX),
-                            static_cast<double>(tp.targetY),
-                            TouchPhase::eUp,
-                            mods);
-    }
-    return EM_TRUE;
-}
-
-EM_BOOL WasmWindow::FullscreenChangeCallback(int /*event_type*/, const EmscriptenFullscreenChangeEvent* ev, void* ud) {
-    auto* self = static_cast<WasmWindow*>(ud);
-    if (!self || !ev) {
-        return EM_FALSE;
-    }
-    self->fullscreen_ = ev->isFullscreen;
-    return EM_TRUE;
-}
-
-#endif  // __EMSCRIPTEN__
-
-// ---------------------------------------------------------------------------
-// IWindow interface
-// ---------------------------------------------------------------------------
-
-void WasmWindow::swapBuffers() {}
-
-void WasmWindow::setTitle(const std::string& title) {
-    desc_.title = title;
-#ifdef __EMSCRIPTEN__
-    if (uses_vne_shell_) {
-        vne_xwin_shell_set_title(static_cast<int>(id_), title.c_str());
     } else {
-        emscripten_set_window_title(title.c_str());
+        window->pointer_x_ = event->targetX;
+        window->pointer_y_ = event->targetY;
     }
-#endif
+
+    if (event_type == EMSCRIPTEN_EVENT_MOUSEMOVE) {
+        controller.dispatchMouseMove(window->pointer_x_, window->pointer_y_, modifiers);
+        return EM_TRUE;
+    }
+
+    const bool pressed = event_type == EMSCRIPTEN_EVENT_MOUSEDOWN;
+    if (pressed) {
+        window->platform_.focus(*window);
+        // The browser drops the lock on Escape; the next click takes it again.
+        if (window->pointer_disabled_) {
+            emscripten_request_pointerlock(window->selector_.c_str(), 1);
+        }
+    }
+    const vne::events::MouseButton button = mapEmscriptenMouseButton(event->button);
+    if (static_cast<uint8_t>(button) > static_cast<uint8_t>(vne::events::MouseButton::eLast)) {
+        return EM_FALSE;
+    }
+    controller.dispatchMouseButton(button, pressed, window->pointer_x_, window->pointer_y_, modifiers);
+    return EM_TRUE;
 }
 
-void WasmWindow::setWindowMode(WindowMode mode) {
-    desc_.mode = mode;
+EM_BOOL WasmNativeWindow::wheelCallback(int /*event_type*/, const EmscriptenWheelEvent* event, void* user_data) {
+    auto* window = static_cast<WasmNativeWindow*>(user_data);
+    if (window == nullptr || event == nullptr) {
+        return EM_FALSE;
+    }
+    const auto& mouse = event->mouse;
+    window->controller_.dispatchScroll(
+        -wheelNotches(event->deltaX, event->deltaMode),
+        -wheelNotches(event->deltaY, event->deltaMode),
+        mouse.targetX,
+        mouse.targetY,
+        mapEmscriptenModifiers(mouse.shiftKey, mouse.ctrlKey, mouse.altKey, mouse.metaKey));
+    return EM_TRUE;
 }
 
-WindowMode WasmWindow::getWindowMode() const noexcept {
-    return desc_.mode;
+EM_BOOL WasmNativeWindow::touchCallback(int event_type, const EmscriptenTouchEvent* event, void* user_data) {
+    auto* window = static_cast<WasmNativeWindow*>(user_data);
+    if (window == nullptr || event == nullptr) {
+        return EM_FALSE;
+    }
+    const TouchPhase phase = event_type == EMSCRIPTEN_EVENT_TOUCHSTART  ? TouchPhase::eDown
+                             : event_type == EMSCRIPTEN_EVENT_TOUCHMOVE ? TouchPhase::eMove
+                                                                        : TouchPhase::eUp;
+    const uint8_t modifiers = mapEmscriptenModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
+    for (int i = 0; i < event->numTouches; ++i) {
+        const EmscriptenTouchPoint& point = event->touches[i];
+        if (point.isChanged) {
+            window->controller_.dispatchTouch(static_cast<uint32_t>(point.identifier),
+                                              point.targetX,
+                                              point.targetY,
+                                              phase,
+                                              modifiers);
+        }
+    }
+    return EM_TRUE;
 }
 
-void WasmWindow::setFullscreen(bool enabled) {
-#ifdef __EMSCRIPTEN__
-    if (enabled) {
-        emscripten_request_fullscreen(canvasSelector(), 1);
+EM_BOOL WasmNativeWindow::fullscreenCallback(int /*event_type*/,
+                                             const EmscriptenFullscreenChangeEvent* event,
+                                             void* user_data) {
+    auto* window = static_cast<WasmNativeWindow*>(user_data);
+    if (window == nullptr || event == nullptr || static_cast<bool>(event->isFullscreen) == window->fullscreen_) {
+        return EM_FALSE;
+    }
+    window->fullscreen_ = event->isFullscreen;
+    if (window->fullscreen_) {
+        window->controller_.notifyMode(window->requested_mode_ == WindowMode::eBorderless ? WindowMode::eBorderless
+                                                                                          : WindowMode::eFullscreen);
+        window->windowed_width_ = window->width_;
+        window->windowed_height_ = window->height_;
+        window->applySize(static_cast<uint32_t>(event->screenWidth), static_cast<uint32_t>(event->screenHeight));
     } else {
+        window->requested_mode_ = WindowMode::eWindowed;
+        window->controller_.notifyMode(WindowMode::eWindowed);
+        window->applySize(window->windowed_width_, window->windowed_height_);
+    }
+    return EM_TRUE;
+}
+
+void WasmNativeWindow::pageResized() {
+    // A shell lays its own panels out; fullscreen covers the screen whatever the page does.
+    if (created_ && !shell_ && primary_ && !fullscreen_) {
+        applySize(static_cast<uint32_t>(vne_xwin_viewport(0)), static_cast<uint32_t>(vne_xwin_viewport(1)));
+    }
+}
+
+void WasmNativeWindow::checkPixelRatio() {
+    if (created_ && static_cast<float>(emscripten_get_device_pixel_ratio()) != pixel_ratio_) {
+        applySize(width_, height_);
+    }
+}
+
+void WasmNativeWindow::applySize(uint32_t width, uint32_t height) {
+    if (!created_ || width == 0U || height == 0U) {
+        return;
+    }
+    const double ratio = emscripten_get_device_pixel_ratio();
+    width_ = width;
+    height_ = height;
+    pixel_ratio_ = static_cast<float>(ratio);
+
+    // Round, as the page and renderers do; truncating lands a pixel short at fractional ratios and
+    // the canvas and the swapchain then reconfigure every frame.
+    const auto pixels_wide = static_cast<uint32_t>(std::lround(width * ratio));
+    const auto pixels_high = static_cast<uint32_t>(std::lround(height * ratio));
+
+    // Once a worker owns the canvas, writing its size here throws.
+    if (!vne::xwin::canvasControlTransferred()) {
+        if (!shell_ && !fullscreen_) {
+            emscripten_set_element_css_size(selector_.c_str(), width, height);
+        }
+        emscripten_set_canvas_element_size(selector_.c_str(),
+                                           static_cast<int>(pixels_wide),
+                                           static_cast<int>(pixels_high));
+    }
+
+    controller_.notifyScale(pixel_ratio_);
+    controller_.notifyResize({width, height}, {pixels_wide, pixels_high});
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lifecycle
+// -------------------------------------------------------------------------------------------------
+
+WasmNativeWindow::WasmNativeWindow(WindowController& controller, WasmPlatform& platform) noexcept
+    : controller_(controller)
+    , platform_(platform) {}
+
+WasmNativeWindow::~WasmNativeWindow() {
+    destroy();
+}
+
+bool WasmNativeWindow::create(const WindowDescriptor& descriptor, std::string& error) {
+    shell_id_ = static_cast<int>(controller_.id());
+    primary_ = !platform_.hasPrimary();
+    const bool has_shell = platform_.capabilities().multiple_windows;
+    // A page that already has its `#canvas` keeps its own layout.
+    shell_ = has_shell && !(primary_ && vne_xwin_has_element("#canvas") != 0);
+    selector_ = primary_ ? "#canvas" : "#canvas-" + std::to_string(shell_id_);
+
+    if (!primary_ && !has_shell) {
+        error = "A second window needs a page that provides window.VneShell to create canvases.";
+        return false;
+    }
+    if (shell_) {
+        vne_xwin_shell_create_window(shell_id_,
+                                     descriptor.title.c_str(),
+                                     static_cast<int>(descriptor.size.width),
+                                     static_cast<int>(descriptor.size.height),
+                                     descriptor.position.x,
+                                     descriptor.position.y,
+                                     primary_ ? 1 : 0);
+    }
+    if (vne_xwin_has_element(selector_.c_str()) == 0) {
+        error = "The page has no canvas " + selector_ + ".";
+        return false;
+    }
+
+    created_ = true;
+    platform_.addWindow(this);
+    if (shell_) {
+        shellWindows()[shell_id_] = this;
+        controller_.notifyMove(descriptor.position);
+    }
+    setCallbacks(true);
+
+    uint32_t width = descriptor.size.width;
+    uint32_t height = descriptor.size.height;
+    if (!shell_ || !shellContentSize(shell_id_, width, height)) {
+        // Not larger than the page offers.
+        if (const int side = vne_xwin_viewport(0); side > 0) {
+            width = std::min(width, static_cast<uint32_t>(side));
+        }
+        if (const int side = vne_xwin_viewport(1); side > 0) {
+            height = std::min(height, static_cast<uint32_t>(side));
+        }
+    }
+    applySize(width, height);
+
+    if (descriptor.focused) {
+        platform_.focus(*this);
+    }
+    return true;
+}
+
+void WasmNativeWindow::destroy() {
+    if (!created_) {
+        return;
+    }
+    created_ = false;
+    // While the canvas is still in the page, or the handlers cannot be found.
+    setCallbacks(false);
+    if (shell_) {
+        shellWindows().erase(shell_id_);
+        vne_xwin_shell_close_window(shell_id_);
+    }
+    platform_.removeWindow(this);
+}
+
+void WasmNativeWindow::setCallbacks(bool enabled) {
+    const char* target = selector_.c_str();
+    void* data = enabled ? this : nullptr;
+    emscripten_set_mousedown_callback(target, data, 1, enabled ? &mouseCallback : nullptr);
+    emscripten_set_mouseup_callback(target, data, 1, enabled ? &mouseCallback : nullptr);
+    emscripten_set_mousemove_callback(target, data, 1, enabled ? &mouseCallback : nullptr);
+    emscripten_set_wheel_callback(target, data, 1, enabled ? &wheelCallback : nullptr);
+    emscripten_set_touchstart_callback(target, data, 1, enabled ? &touchCallback : nullptr);
+    emscripten_set_touchmove_callback(target, data, 1, enabled ? &touchCallback : nullptr);
+    emscripten_set_touchend_callback(target, data, 1, enabled ? &touchCallback : nullptr);
+    emscripten_set_touchcancel_callback(target, data, 1, enabled ? &touchCallback : nullptr);
+    emscripten_set_fullscreenchange_callback(target, data, 1, enabled ? &fullscreenCallback : nullptr);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Setters
+// -------------------------------------------------------------------------------------------------
+
+void WasmNativeWindow::setTitle(const std::string& utf8_title) {
+    if (shell_) {
+        vne_xwin_shell_set_title(shell_id_, utf8_title.c_str());
+    } else {
+        emscripten_set_window_title(utf8_title.c_str());
+    }
+}
+
+void WasmNativeWindow::setMode(WindowMode mode, uint32_t /*monitor*/) {
+    // The browser only grants fullscreen from a user gesture, so the request may be deferred and
+    // the new mode is reported when it happens.
+    requested_mode_ = mode;
+    if (mode == WindowMode::eFullscreen || mode == WindowMode::eBorderless) {
+        emscripten_request_fullscreen(selector_.c_str(), 1);
+    } else if (fullscreen_) {
         emscripten_exit_fullscreen();
     }
-#endif
-    fullscreen_ = enabled;
 }
 
-bool WasmWindow::isFullscreen() const noexcept {
-    return fullscreen_;
-}
-
-void WasmWindow::setPosition(int x, int y) {
-    desc_.position.x = x;
-    desc_.position.y = y;
-#ifdef __EMSCRIPTEN__
-    if (uses_vne_shell_) {
-        vne_xwin_shell_set_position(static_cast<int>(id_), x, y);
+void WasmNativeWindow::setPosition(int32_t x, int32_t y) {
+    if (shell_) {
+        vne_xwin_shell_set_position(shell_id_, x, y);
+        controller_.notifyMove({x, y});
     }
-#endif
 }
 
-WindowPosition WasmWindow::getPosition() const {
-    return desc_.position;
-}
-
-void WasmWindow::resize(uint32_t width, uint32_t height) {
-#ifdef __EMSCRIPTEN__
-    applyViewportSize(width, height);
-#else
-    desc_.size.width = width;
-    desc_.size.height = height;
-#endif
-}
-
-void WasmWindow::close() {
-    if (should_close_) {
+void WasmNativeWindow::setSize(uint32_t width, uint32_t height) {
+    if (fullscreen_) {
         return;
     }
-    should_close_ = true;
-    initialized_ = false;
-#ifdef __EMSCRIPTEN__
-    unregisterCanvasCallbacks();
-    if (uses_vne_shell_) {
-        vne_xwin_shell_close_window(static_cast<int>(id_));
+    if (shell_ && !vne::xwin::canvasControlTransferred()) {
+        vne_xwin_shell_set_size(shell_id_, static_cast<int>(width), static_cast<int>(height));
+        // A shell may keep its own layout; report what the panel really became.
+        shellContentSize(shell_id_, width, height);
     }
-#endif
-    events_.windowClose();
+    applySize(width, height);
 }
 
-bool WasmWindow::isOpen() const noexcept {
-    return !should_close_ && initialized_;
+void WasmNativeWindow::setCursor(WindowCursor cursor) {
+    vne_xwin_set_cursor_css(selector_.c_str(), cursor == WindowCursor::eNormal ? "auto" : "none");
+    const bool disable = cursor == WindowCursor::eDisabled;
+    if (disable && !pointer_disabled_) {
+        emscripten_request_pointerlock(selector_.c_str(), 1);
+    } else if (!disable && pointer_disabled_) {
+        emscripten_exit_pointerlock();
+    }
+    pointer_disabled_ = disable;
 }
 
-NativeWindowHandle WasmWindow::getNativeHandle() const noexcept {
+void WasmNativeWindow::focusElement() const {
+    if (shell_) {
+        vne_xwin_shell_focus_window(shell_id_);
+    } else {
+        vne_xwin_focus_element(selector_.c_str());
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Getters
+// -------------------------------------------------------------------------------------------------
+
+NativeWindowHandle WasmNativeWindow::nativeHandle() const {
     NativeWindowHandle handle{};
     handle.api = WindowAPI::eWasmWindow;
-    handle.canvas_id = canvas_selector_.empty() ? "#canvas" : canvas_selector_.c_str();
+    handle.canvas_id = selector_.c_str();
     return handle;
-}
-
-WindowAPI WasmWindow::getWindowAPI() const noexcept {
-    return WindowAPI::eWasmWindow;
-}
-
-int WasmWindow::getWidth() const noexcept {
-    return static_cast<int>(desc_.size.width);
-}
-
-int WasmWindow::getHeight() const noexcept {
-    return static_cast<int>(desc_.size.height);
-}
-
-uint32_t WasmWindow::getFramebufferWidth() const noexcept {
-#ifdef __EMSCRIPTEN__
-    if (!canvas_selector_.empty()) {
-        int w = 0;
-        int h = 0;
-        emscripten_get_canvas_element_size(canvasSelector(), &w, &h);
-        if (w > 0) {
-            return static_cast<uint32_t>(w);
-        }
-    }
-#endif
-    return static_cast<uint32_t>(desc_.size.width);
-}
-
-uint32_t WasmWindow::getFramebufferHeight() const noexcept {
-#ifdef __EMSCRIPTEN__
-    if (!canvas_selector_.empty()) {
-        int w = 0;
-        int h = 0;
-        emscripten_get_canvas_element_size(canvasSelector(), &w, &h);
-        if (h > 0) {
-            return static_cast<uint32_t>(h);
-        }
-    }
-#endif
-    return static_cast<uint32_t>(desc_.size.height);
-}
-
-float WasmWindow::getDpiScale() const noexcept {
-#ifdef __EMSCRIPTEN__
-    return static_cast<float>(emscripten_get_device_pixel_ratio());
-#else
-    return 1.0F;
-#endif
-}
-
-void WasmWindow::minimize() {
-    // Browser tabs cannot be minimized programmatically from canvas.
-}
-
-void WasmWindow::maximize() {
-    // No standard browser API; fullscreen is handled by setFullscreen.
-}
-
-void WasmWindow::restore() {
-    // See setFullscreen / maximize.
-}
-
-void WasmWindow::setWindowLimits(const WindowLimits& limits) {
-    desc_.limits = limits;
-}
-
-void WasmWindow::setCursor(WindowCursor cursor) {
-#ifdef __EMSCRIPTEN__
-    const char* css = "auto";
-    switch (cursor) {
-        case WindowCursor::eHidden:
-        case WindowCursor::eDisabled:
-            css = "none";
-            break;
-        case WindowCursor::eNormal:
-        default:
-            css = "auto";
-            break;
-    }
-    vne_xwin_wasm_apply_cursor_css(canvasSelector(), css);
-#else
-    (void)cursor;
-#endif
 }
 
 }  // namespace vne::xwin

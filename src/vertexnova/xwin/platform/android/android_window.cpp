@@ -11,136 +11,57 @@
 
 #include "android_window.h"
 
-#include "event_emitter.h"
+#include "common/window_controller.h"
+
+#include <android/native_window.h>
+
+#include <cstdint>
 
 namespace vne::xwin {
 
-AndroidWindow::AndroidWindow() = default;
-
-AndroidWindow::~AndroidWindow() = default;
-
-void AndroidWindow::swapBuffers() {}
-
-void AndroidWindow::setTitle(const std::string& title) {
-    desc_.title = title;
+void AndroidNativeWindow::Release::operator()(ANativeWindow* window) const noexcept {
+    ANativeWindow_release(window);
 }
 
-void AndroidWindow::initialize(const WindowDescriptor& descriptor) {
-    desc_ = descriptor;
-    native_ = descriptor.platform_data;
-    open_ = native_ != nullptr;
+// -------------------------------------------------------------------------------------------------
+// Lifecycle
+// -------------------------------------------------------------------------------------------------
+
+AndroidNativeWindow::AndroidNativeWindow(WindowController& controller) noexcept
+    : controller_(controller) {}
+
+bool AndroidNativeWindow::create(const WindowDescriptor& descriptor, std::string& error) {
+    auto* window = static_cast<ANativeWindow*>(descriptor.platform_data);
+    if (window == nullptr) {
+        error = "Android needs WindowDescriptor::platform_data set to the ANativeWindow*.";
+        return false;
+    }
+    ANativeWindow_acquire(window);
+    surface_.reset(window);
+
+    const int32_t width = ANativeWindow_getWidth(window);
+    const int32_t height = ANativeWindow_getHeight(window);
+    if (width > 0 && height > 0) {
+        const WindowSize size{static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
+        controller_.notifyResize(size, size);
+    }
+    controller_.notifyMode(WindowMode::eFullscreen);
+    return true;
 }
 
-void AndroidWindow::setWindowMode(WindowMode mode) {
-    desc_.mode = mode;
+void AndroidNativeWindow::destroy() {
+    surface_.reset();
 }
 
-WindowMode AndroidWindow::getWindowMode() const noexcept {
-    return desc_.mode;
-}
+// -------------------------------------------------------------------------------------------------
+// Getters
+// -------------------------------------------------------------------------------------------------
 
-void AndroidWindow::setFullscreen(bool enabled) {
-    desc_.mode = enabled ? WindowMode::eFullscreen : WindowMode::eWindowed;
-}
-
-bool AndroidWindow::isFullscreen() const noexcept {
-    return desc_.mode == WindowMode::eFullscreen;
-}
-
-void AndroidWindow::setPosition(int x, int y) {
-    desc_.position.x = x;
-    desc_.position.y = y;
-}
-
-WindowPosition AndroidWindow::getPosition() const {
-    return desc_.position;
-}
-
-void AndroidWindow::resize(uint32_t width, uint32_t height) {
-    desc_.size.width = width;
-    desc_.size.height = height;
-}
-
-void AndroidWindow::minimize() {
-    // Window state is owned by the Activity; hook via JNI if needed.
-}
-
-void AndroidWindow::maximize() {}
-
-void AndroidWindow::restore() {}
-
-void AndroidWindow::setWindowLimits(const WindowLimits& limits) {
-    desc_.limits = limits;
-}
-
-void AndroidWindow::setCursor(WindowCursor cursor) {
-    (void)cursor;
-}
-
-void AndroidWindow::close() {
-    open_ = false;
-    native_ = nullptr;
-}
-
-bool AndroidWindow::isOpen() const noexcept {
-    return open_ && native_ != nullptr;
-}
-
-NativeWindowHandle AndroidWindow::getNativeHandle() const noexcept {
+NativeWindowHandle AndroidNativeWindow::nativeHandle() const {
     NativeWindowHandle handle{};
     handle.api = WindowAPI::eAndroidSurfaceWindow;
-    handle.a_native_window = native_;
+    handle.a_native_window = surface_.get();
     return handle;
-}
-
-WindowAPI AndroidWindow::getWindowAPI() const noexcept {
-    return WindowAPI::eAndroidSurfaceWindow;
-}
-
-int AndroidWindow::getWidth() const noexcept {
-    return static_cast<int>(desc_.size.width);
-}
-
-int AndroidWindow::getHeight() const noexcept {
-    return static_cast<int>(desc_.size.height);
-}
-
-float AndroidWindow::getDpiScale() const noexcept {
-    return 1.0F;
-}
-
-void AndroidWindow::injectTouchEvent(uint32_t touch_id, double x, double y, TouchPhase phase, uint8_t modifiers) {
-    events_.touch(touch_id, x, y, phase, modifiers);
-}
-
-void AndroidWindow::injectKeyEvent(vne::events::KeyCode key, bool down, uint8_t modifiers, bool repeat) {
-    if (down) {
-        events_.keyDown(key, modifiers, repeat);
-    } else {
-        events_.keyUp(key, modifiers);
-    }
-}
-
-void AndroidWindow::injectTextInput(const char* utf8_text) {
-    events_.textInput(utf8_text);
-}
-
-void AndroidWindow::injectResizeEvent(uint32_t width, uint32_t height) {
-    desc_.size.width = width;
-    desc_.size.height = height;
-    events_.windowResize(width, height);
-}
-
-void AndroidWindow::injectFocusEvent(bool focused) {
-    events_.windowFocus(focused);
-}
-
-void AndroidWindow::injectDpiChanged(float scale) {
-    events_.windowDpiChanged(scale);
-}
-
-void AndroidWindow::injectSafeAreaChanged(float top, float left, float bottom, float right) {
-    events_.windowSafeAreaChanged(top, left, bottom, right);
 }
 
 }  // namespace vne::xwin

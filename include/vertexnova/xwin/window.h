@@ -10,153 +10,136 @@
  * ----------------------------------------------------------------------
  */
 
-/** @file window.h Abstraction for platform windows (vne::xwin::IWindow). */
+/** @file window.h One native window (vne::xwin::Window). */
 
-#include "vertexnova/xwin/window_descriptor.h"
-#include "vertexnova/xwin/xwin_export.h"
+#include "vertexnova/xwin/monitor_info.h"
 #include "vertexnova/xwin/native_window_handle.h"
+#include "vertexnova/xwin/xwin_export.h"
 #include "vertexnova/xwin/xwin_types.h"
 
 #include <vertexnova/events/types.h>
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
 
 namespace vne::xwin {
 
+class WindowRegistry;
+class WindowController;
+
 /**
- * @brief Platform window abstraction; rendering presents externally - swapBuffers may be a no-op when GL is external.
+ * @brief A native window, created by WindowManager::openWindow().
  *
- * @warning Most implementations are main-thread-only (especially AppKit/UIKit). Call initialize,
- *          and accessors from the thread that owns the native event loop unless documented otherwise.
+ * **Units.** Window size and mouse coordinates share one unit: logical points on macOS, iOS,
+ * Wayland and the web, pixels on Win32, X11 and Android. Framebuffer size is always real pixels;
+ * size a swapchain or viewport from it, never from `width * scale`. Scroll offsets are in wheel
+ * notches: positive y is wheel up, positive x is wheel left, as in GLFW and Dear ImGui.
+ *
+ * **Input.** A press of a held key is a repeat. When the window loses focus, held keys and mouse
+ * buttons are released, so polling through vne::events::Input never sticks.
+ *
+ * **Lifetime.** When the user closes the window, one eWindowClose event is queued, isOpen()
+ * becomes false and the window is hidden. The native handle stays valid so the renderer can be
+ * shut down first; close(), WindowManager::removeWindow() and WindowManager::shutdown() destroy
+ * it. A Window that outlives its manager is closed and safe to call, but does nothing.
+ *
+ * **Threads.** Call from the thread that created the manager (the main thread on Apple platforms).
+ * isOpen(), getSize(), getFramebufferSize(), their width/height forms, getDpiScale(), getId() and
+ * getNativeHandle() may also be called from a render thread.
+ *
+ * **Timing.** Setters send a request to the window system. Where that answers later (X11, Wayland,
+ * macOS fullscreen), the getters change when WindowManager::processEvents() receives the answer.
  */
-class IWindow {
+class VNE_XWIN_API Window final {
    public:
-    virtual ~IWindow() = default;
+    ~Window();
+
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+    Window(Window&&) = delete;
+    Window& operator=(Window&&) = delete;
+
+    // -- Identity ---------------------------------------------------------------------------------
+
+    /** @brief Process-unique id carried by every event of this window. Never reused. */
+    [[nodiscard]] vne::events::WindowId getId() const noexcept;
+    [[nodiscard]] WindowAPI getWindowAPI() const noexcept;
+    /** @brief Handles for surface creation. Valid from openWindow() until the window is destroyed. */
+    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept;
+
+    // -- Lifetime ---------------------------------------------------------------------------------
+
+    /** @brief False once the user or the application closed the window. */
+    [[nodiscard]] bool isOpen() const noexcept;
+    /** @brief Destroys the native window. Queues no close event; may be called again. */
+    void close();
+
+    // -- Geometry ---------------------------------------------------------------------------------
+
+    [[nodiscard]] WindowSize getSize() const noexcept;
+    [[nodiscard]] uint32_t getWidth() const noexcept;
+    [[nodiscard]] uint32_t getHeight() const noexcept;
+    /** @brief Drawable size in real pixels. */
+    [[nodiscard]] WindowSize getFramebufferSize() const noexcept;
+    [[nodiscard]] uint32_t getFramebufferWidth() const noexcept;
+    [[nodiscard]] uint32_t getFramebufferHeight() const noexcept;
+    /** @brief UI scale chosen by the user or the display: 1.0 is normal, 2.0 is double size. */
+    [[nodiscard]] float getDpiScale() const noexcept;
+    /** @brief Sets the size of the drawable area, without title bar and borders. */
+    void resize(uint32_t width, uint32_t height);
+    void setWindowLimits(const WindowLimits& limits);
+    /** @brief Top-left corner of the window frame, title bar included, y down. */
+    [[nodiscard]] WindowPosition getPosition() const noexcept;
+    void setPosition(int32_t x, int32_t y);
+
+    // -- State ------------------------------------------------------------------------------------
 
     /**
-     * @brief Backend lifecycle entry point used by window managers/factories.
+     * @brief Switches between windowed, maximized, fullscreen and borderless.
      *
-     * @warning IWindow::create() already calls initialize(descriptor). Do not call initialize() again
-     *          on the same instance unless a concrete backend explicitly documents reinitialization support.
+     * eWindowed returns to the size and position the window had before.
+     * @param monitor Index in WindowManager::getMonitors() to cover; used by eFullscreen and eBorderless.
      */
-    virtual void initialize(const WindowDescriptor& descriptor) = 0;
-    /** @brief No-op unless a platform GL context is owned by this window. */
-    virtual void swapBuffers() = 0;
+    void setWindowMode(WindowMode mode, uint32_t monitor = kCurrentMonitor);
+    [[nodiscard]] WindowMode getWindowMode() const noexcept;
+    /** @brief Shorthand for setWindowMode(eFullscreen) and setWindowMode(eWindowed). */
+    void setFullscreen(bool enabled);
+    [[nodiscard]] bool isFullscreen() const noexcept;
+    void minimize();
+    void maximize();
+    /** @brief Brings a minimized window back; otherwise returns to eWindowed. */
+    void restore();
+    [[nodiscard]] bool isMinimized() const noexcept;
+    void show();
+    void hide();
+    [[nodiscard]] bool isVisible() const noexcept;
+    [[nodiscard]] bool isFocused() const noexcept;
 
-    virtual void setTitle(const std::string& title) = 0;
-    virtual void setWindowMode(WindowMode mode) = 0;
-    [[nodiscard]] virtual WindowMode getWindowMode() const noexcept = 0;
-    virtual void setFullscreen(bool enabled) = 0;
-    [[nodiscard]] virtual bool isFullscreen() const noexcept = 0;
-    virtual void setPosition(int x, int y) = 0;
-    [[nodiscard]] virtual WindowPosition getPosition() const = 0;
-    virtual void setWindowLimits(const WindowLimits& limits);
-    virtual void setCursor(WindowCursor cursor);
-    virtual void setMonitor(uint32_t monitor_index);
-    [[nodiscard]] virtual uint32_t getMonitor() const noexcept;
-    [[nodiscard]] virtual float getDpiScale() const noexcept;
-    [[nodiscard]] virtual uint32_t getFramebufferWidth() const noexcept;
-    [[nodiscard]] virtual uint32_t getFramebufferHeight() const noexcept;
-    virtual void setTransparent(bool enabled);
-    [[nodiscard]] virtual bool isTransparent() const noexcept;
-    virtual void setVSync(bool enabled);
-    [[nodiscard]] virtual bool isVSyncEnabled() const noexcept;
-    virtual void minimize();
-    virtual void maximize();
-    virtual void restore();
-    virtual void resize(uint32_t width, uint32_t height) = 0;
-    virtual void close() = 0;
-    [[nodiscard]] virtual bool isOpen() const noexcept = 0;
-    /**
-     * @brief Stable identifier for this window, unique within the process.
-     *
-     * Stamped on every vne::events event this window emits, so a listener can tell which window
-     * an event came from without holding a raw pointer. Ids are never reused; a window recreated
-     * after a platform teardown (e.g. Android surface loss) gets a new one.
-     *
-     * Adding this virtual slot changes @c IWindow's vtable layout. Prebuilt backend subclasses
-     * compiled against an older @c IWindow must be rebuilt against the matching @c vnexwin
-     * headers and library; linking mismatched ABI can misdispatch virtual calls. The default
-     * implementation returns @c vne::events::kInvalidWindowId; every shipping backend should
-     * override and assign one id per window via @c IWindow::nextId().
-     *
-     * @see IWindowManager::findWindow
-     */
-    [[nodiscard]] virtual vne::events::WindowId getId() const noexcept;
-    [[nodiscard]] virtual NativeWindowHandle getNativeHandle() const noexcept = 0;
-    [[nodiscard]] virtual WindowAPI getWindowAPI() const noexcept = 0;
-    [[nodiscard]] virtual int getWidth() const noexcept = 0;
-    [[nodiscard]] virtual int getHeight() const noexcept = 0;
-    [[nodiscard]] virtual std::string getClipboardText() const;
-    virtual void setClipboardText(const std::string& text);
-    virtual void setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height);
+    // -- Appearance and behaviour -----------------------------------------------------------------
 
-    /** @brief Allocates the next process-unique window id. Backends call this once per window. */
-    [[nodiscard]] static VNE_XWIN_API vne::events::WindowId nextId() noexcept;
+    void setTitle(const std::string& title);
+    [[nodiscard]] const std::string& getTitle() const noexcept;
+    /** @brief Whether the user may resize the window. resize() keeps working either way. */
+    void setResizable(bool enabled);
+    [[nodiscard]] bool isResizable() const noexcept;
+    void setAlwaysOnTop(bool enabled);
+    [[nodiscard]] bool isAlwaysOnTop() const noexcept;
+    /** @brief True when WindowDescriptor::transparent was requested and the backend supports it. */
+    [[nodiscard]] bool isTransparent() const noexcept;
+    void setCursor(WindowCursor cursor);
+    [[nodiscard]] WindowCursor getCursor() const noexcept;
+    /** @brief Sets the icon from tightly packed RGBA8 rows, top row first. */
+    void setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height);
 
-    /** @brief Constructs a default backend window and initializes it with descriptor. */
-    [[nodiscard]] static VNE_XWIN_API std::unique_ptr<IWindow> create(const WindowDescriptor& descriptor);
+   private:
+    friend class WindowRegistry;
+    friend class WindowController;
+
+    explicit Window(std::unique_ptr<WindowController> controller) noexcept;
+
+    std::unique_ptr<WindowController> controller_;
 };
-
-inline void IWindow::setWindowLimits(const WindowLimits& limits) {
-    (void)limits;
-}
-inline void IWindow::setCursor(WindowCursor cursor) {
-    (void)cursor;
-}
-inline void IWindow::setMonitor(uint32_t monitor_index) {
-    (void)monitor_index;
-}
-inline uint32_t IWindow::getMonitor() const noexcept {
-    return 0;
-}
-inline float IWindow::getDpiScale() const noexcept {
-    return 1.0F;
-}
-inline uint32_t IWindow::getFramebufferWidth() const noexcept {
-    const int width = getWidth();
-    if (width <= 0) {
-        return 0U;
-    }
-    return static_cast<uint32_t>(static_cast<float>(width) * getDpiScale());
-}
-inline uint32_t IWindow::getFramebufferHeight() const noexcept {
-    const int height = getHeight();
-    if (height <= 0) {
-        return 0U;
-    }
-    return static_cast<uint32_t>(static_cast<float>(height) * getDpiScale());
-}
-inline void IWindow::setTransparent(bool enabled) {
-    (void)enabled;
-}
-inline bool IWindow::isTransparent() const noexcept {
-    return false;
-}
-inline void IWindow::setVSync(bool enabled) {
-    (void)enabled;
-}
-inline bool IWindow::isVSyncEnabled() const noexcept {
-    return false;
-}
-inline void IWindow::minimize() {}
-inline void IWindow::maximize() {}
-inline void IWindow::restore() {}
-inline vne::events::WindowId IWindow::getId() const noexcept {
-    return vne::events::kInvalidWindowId;
-}
-inline std::string IWindow::getClipboardText() const {
-    return {};
-}
-inline void IWindow::setClipboardText(const std::string& text) {
-    (void)text;
-}
-inline void IWindow::setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height) {
-    (void)rgba_pixels;
-    (void)width;
-    (void)height;
-}
 
 }  // namespace vne::xwin

@@ -10,93 +10,133 @@
  */
 
 #include "vertexnova/xwin/window.h"
-#include "vertexnova/xwin/window_factory.h"
 
-#include <atomic>
-#include <exception>
-#include <limits>
-#include <memory>
+#include "common/window_controller.h"
 
 namespace vne::xwin {
-namespace {
 
-class ManagedWindow final : public IWindow {
-   public:
-    ManagedWindow(std::shared_ptr<IWindowManager> manager, std::shared_ptr<IWindow> window) noexcept
-        : manager_(std::move(manager))
-        , window_(std::move(window)) {}
+Window::Window(std::unique_ptr<WindowController> controller) noexcept
+    : controller_(std::move(controller)) {}
 
-    void initialize(const WindowDescriptor& descriptor) override { window_->initialize(descriptor); }
-    void swapBuffers() override { window_->swapBuffers(); }
-    void setTitle(const std::string& title) override { window_->setTitle(title); }
-    void setWindowMode(WindowMode mode) override { window_->setWindowMode(mode); }
-    [[nodiscard]] WindowMode getWindowMode() const noexcept override { return window_->getWindowMode(); }
-    void setFullscreen(bool enabled) override { window_->setFullscreen(enabled); }
-    [[nodiscard]] bool isFullscreen() const noexcept override { return window_->isFullscreen(); }
-    void setPosition(int x, int y) override { window_->setPosition(x, y); }
-    [[nodiscard]] WindowPosition getPosition() const override { return window_->getPosition(); }
-    void resize(uint32_t width, uint32_t height) override { window_->resize(width, height); }
-    void close() override { window_->close(); }
-    [[nodiscard]] bool isOpen() const noexcept override { return window_->isOpen(); }
-    [[nodiscard]] vne::events::WindowId getId() const noexcept override { return window_->getId(); }
-    [[nodiscard]] NativeWindowHandle getNativeHandle() const noexcept override { return window_->getNativeHandle(); }
-    [[nodiscard]] WindowAPI getWindowAPI() const noexcept override { return window_->getWindowAPI(); }
-    [[nodiscard]] int getWidth() const noexcept override { return window_->getWidth(); }
-    [[nodiscard]] int getHeight() const noexcept override { return window_->getHeight(); }
-    void setWindowLimits(const WindowLimits& limits) override { window_->setWindowLimits(limits); }
-    void setCursor(WindowCursor cursor) override { window_->setCursor(cursor); }
-    void setMonitor(uint32_t monitor_index) override { window_->setMonitor(monitor_index); }
-    [[nodiscard]] uint32_t getMonitor() const noexcept override { return window_->getMonitor(); }
-    [[nodiscard]] float getDpiScale() const noexcept override { return window_->getDpiScale(); }
-    void setTransparent(bool enabled) override { window_->setTransparent(enabled); }
-    [[nodiscard]] bool isTransparent() const noexcept override { return window_->isTransparent(); }
-    void setVSync(bool enabled) override { window_->setVSync(enabled); }
-    [[nodiscard]] bool isVSyncEnabled() const noexcept override { return window_->isVSyncEnabled(); }
-    void minimize() override { window_->minimize(); }
-    void maximize() override { window_->maximize(); }
-    void restore() override { window_->restore(); }
-    [[nodiscard]] std::string getClipboardText() const override { return window_->getClipboardText(); }
-    void setClipboardText(const std::string& text) override { window_->setClipboardText(text); }
-    void setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height) override {
-        window_->setWindowIcon(rgba_pixels, width, height);
-    }
+Window::~Window() = default;
 
-   private:
-    std::shared_ptr<IWindowManager> manager_;
-    std::shared_ptr<IWindow> window_;
-};
-
-}  // namespace
-
-vne::events::WindowId IWindow::nextId() noexcept {
-    // Starts at 1 so 0 stays vne::events::kInvalidWindowId. Never reused: a window recreated after
-    // a platform teardown is a different window, and stale ids must not silently resolve to it.
-    static std::atomic<vne::events::WindowId> s_next_window_id{1};
-    constexpr vne::events::WindowId kMaxId = std::numeric_limits<vne::events::WindowId>::max();
-
-    for (;;) {
-        vne::events::WindowId id = s_next_window_id.load(std::memory_order_relaxed);
-        // At max, the next increment would wrap to kInvalidWindowId (0) and eventually reuse IDs.
-        if (id == kMaxId || id == vne::events::kInvalidWindowId) {
-            std::terminate();
-        }
-        if (s_next_window_id.compare_exchange_weak(id, id + 1, std::memory_order_relaxed, std::memory_order_relaxed)) {
-            return id;
-        }
-    }
+vne::events::WindowId Window::getId() const noexcept {
+    return controller_->id();
+}
+WindowAPI Window::getWindowAPI() const noexcept {
+    return controller_->api();
+}
+NativeWindowHandle Window::getNativeHandle() const noexcept {
+    return controller_->nativeHandle();
 }
 
-std::unique_ptr<IWindow> IWindow::create(const WindowDescriptor& descriptor) {
-    auto manager = WindowFactory::createWindowManager();
-    if (!manager || !manager->initialize()) {
-        return nullptr;
-    }
-    std::shared_ptr<IWindow> window = manager->openWindow(descriptor);
-    if (!window) {
-        manager->shutdown();
-        return nullptr;
-    }
-    return std::make_unique<ManagedWindow>(std::move(manager), std::move(window));
+bool Window::isOpen() const noexcept {
+    return controller_->isOpen();
+}
+void Window::close() {
+    controller_->close();
+}
+
+WindowSize Window::getSize() const noexcept {
+    return controller_->size();
+}
+uint32_t Window::getWidth() const noexcept {
+    return controller_->size().width;
+}
+uint32_t Window::getHeight() const noexcept {
+    return controller_->size().height;
+}
+WindowSize Window::getFramebufferSize() const noexcept {
+    return controller_->framebufferSize();
+}
+uint32_t Window::getFramebufferWidth() const noexcept {
+    return controller_->framebufferSize().width;
+}
+uint32_t Window::getFramebufferHeight() const noexcept {
+    return controller_->framebufferSize().height;
+}
+float Window::getDpiScale() const noexcept {
+    return controller_->scale();
+}
+void Window::resize(uint32_t width, uint32_t height) {
+    controller_->resize(width, height);
+}
+void Window::setWindowLimits(const WindowLimits& limits) {
+    controller_->setWindowLimits(limits);
+}
+WindowPosition Window::getPosition() const noexcept {
+    return controller_->position();
+}
+void Window::setPosition(int32_t x, int32_t y) {
+    controller_->setPosition(x, y);
+}
+
+void Window::setWindowMode(WindowMode mode, uint32_t monitor) {
+    controller_->setWindowMode(mode, monitor);
+}
+WindowMode Window::getWindowMode() const noexcept {
+    return controller_->mode();
+}
+void Window::setFullscreen(bool enabled) {
+    controller_->setFullscreen(enabled);
+}
+bool Window::isFullscreen() const noexcept {
+    return controller_->mode() == WindowMode::eFullscreen;
+}
+void Window::minimize() {
+    controller_->minimize();
+}
+void Window::maximize() {
+    controller_->setWindowMode(WindowMode::eMaximized, kCurrentMonitor);
+}
+void Window::restore() {
+    controller_->restore();
+}
+bool Window::isMinimized() const noexcept {
+    return controller_->isMinimized();
+}
+void Window::show() {
+    controller_->show();
+}
+void Window::hide() {
+    controller_->hide();
+}
+bool Window::isVisible() const noexcept {
+    return controller_->isVisible();
+}
+bool Window::isFocused() const noexcept {
+    return controller_->isFocused();
+}
+
+void Window::setTitle(const std::string& title) {
+    controller_->setTitle(title);
+}
+const std::string& Window::getTitle() const noexcept {
+    return controller_->title();
+}
+void Window::setResizable(bool enabled) {
+    controller_->setResizable(enabled);
+}
+bool Window::isResizable() const noexcept {
+    return controller_->isResizable();
+}
+void Window::setAlwaysOnTop(bool enabled) {
+    controller_->setAlwaysOnTop(enabled);
+}
+bool Window::isAlwaysOnTop() const noexcept {
+    return controller_->isAlwaysOnTop();
+}
+bool Window::isTransparent() const noexcept {
+    return controller_->isTransparent();
+}
+void Window::setCursor(WindowCursor cursor) {
+    controller_->setCursor(cursor);
+}
+WindowCursor Window::getCursor() const noexcept {
+    return controller_->cursor();
+}
+void Window::setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height) {
+    controller_->setIcon(rgba_pixels, width, height);
 }
 
 }  // namespace vne::xwin

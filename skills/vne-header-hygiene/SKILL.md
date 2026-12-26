@@ -34,7 +34,7 @@ under `src/vertexnova/xwin/`.
 
 Every `.h` must compile on its own. Include what you use directly in the header;
 never rely on a type being pulled in transitively by another include or by the
-`.cpp` that includes it. If a header names `IWindow` or `WindowDescriptor`, that
+`.cpp` that includes it. If a header names `Window` or `WindowDescriptor`, that
 header includes or forward-declares it, not its callers.
 
 ## 3. Forward declarations
