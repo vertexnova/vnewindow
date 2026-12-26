@@ -1,5 +1,5 @@
 #==============================================================================
-# 10_gl_multi_window - several windows rendering at once
+# 09_window_options - options that apply when a window opens
 #==============================================================================
 
-vne_add_example(example_10_gl_multi_window SOURCES example.cpp)
+vne_add_example(example_09_window_options SOURCES example.cpp)

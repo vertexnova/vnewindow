@@ -10,7 +10,7 @@
  */
 
 /**
- * 14_window_options - Options of WindowDescriptor that apply when a window opens.
+ * 09_window_options - Options of WindowDescriptor that apply when a window opens.
  *
  * Each number key opens a window that differs from the default in one option:
  *   1 - no title bar and borders   2 - fixed size      3 - size limits, 300x200 to 800x600
@@ -35,7 +35,7 @@
 
 class WindowOptionsExample final : public vne::xwin::examples::ExampleBase {
    public:
-    vne::xwin::examples::ExampleConfig configure() override { return {"14 Window Options - press 1 to 6", 640, 400}; }
+    vne::xwin::examples::ExampleConfig configure() override { return {"09 Window Options - press 1 to 6", 640, 400}; }
 
     bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
         mgr_ = &mgr;

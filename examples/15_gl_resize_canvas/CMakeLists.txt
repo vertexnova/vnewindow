@@ -1,5 +1,5 @@
 #==============================================================================
-# 12_window_icon - window icon
+# 15_gl_resize_canvas - the window width animates while the cube renders
 #==============================================================================
 
-vne_add_example(example_12_window_icon SOURCES example.cpp)
+vne_add_example(example_15_gl_resize_canvas SOURCES example.cpp)

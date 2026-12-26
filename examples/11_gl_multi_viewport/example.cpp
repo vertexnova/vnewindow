@@ -10,7 +10,7 @@
  */
 
 /**
- * 09_gl_multi_viewport - Four views of one spinning cube in one window.
+ * 11_gl_multi_viewport - Four views of one spinning cube in one window.
  *
  * Perspective (top left), from above (top right), front (bottom left) and side (bottom right). The view
  * under the pointer gets the frame and the cross; scroll zooms it. Drag turns the perspective view.
@@ -60,7 +60,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
    public:
     vne::xwin::examples::ExampleConfig configure() override {
         vne::xwin::examples::ExampleConfig config;
-        config.title = "09 GL Multi Viewport";
+        config.title = "11 GL Multi Viewport";
         config.width = 960U;
         config.height = 640U;
         config.cap_frame_rate = false;  // vsync sets the pace

@@ -1,5 +1,5 @@
 #==============================================================================
-# 09_gl_multi_viewport - four views of one scene in one window
+# 08_window_icon - window icon
 #==============================================================================
 
-vne_add_example(example_09_gl_multi_viewport SOURCES example.cpp)
+vne_add_example(example_08_window_icon SOURCES example.cpp)

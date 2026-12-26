@@ -10,7 +10,7 @@
  */
 
 /**
- * 10_gl_multi_window - Several windows rendering at once, one GL context each.
+ * 12_gl_multi_window - Several windows rendering at once, one GL context each.
  *
  * Close any child while the others keep drawing: its context is released first, then the window
  * is removed. Closing the main window ends the example.
@@ -37,7 +37,7 @@ class GlMultiWindowExample final : public vne::xwin::examples::ExampleBase {
    public:
     vne::xwin::examples::ExampleConfig configure() override {
         vne::xwin::examples::ExampleConfig config;
-        config.title = "10 GL Multi Window";
+        config.title = "12 GL Multi Window";
         config.width = 640U;
         config.height = 480U;
         config.owns_rendering = true;
@@ -125,7 +125,7 @@ class GlMultiWindowExample final : public vne::xwin::examples::ExampleBase {
 
     void openChild() {
         const int number = static_cast<int>(opened_);
-        vne::xwin::WindowDescriptor descriptor("10 GL Window " + std::to_string(number), 360U, 270U);
+        vne::xwin::WindowDescriptor descriptor("12 GL Window " + std::to_string(number), 360U, 270U);
         descriptor.position = {120 + 60 * number, 120 + 60 * number};
         const auto child = mgr_->openWindow(descriptor);
         if (!child) {

@@ -13,7 +13,7 @@
 /**
  * @file window_controls.h
  *
- * Keys that drive every window-state setter, shared by 03_window_state and 08_gl_cube. Each key
+ * Keys that drive every window-state setter, shared by 03_window_state and 10_gl_cube. Each key
  * issues one Window call and says so when the backend cannot carry it out.
  */
 

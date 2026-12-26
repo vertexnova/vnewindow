@@ -7,7 +7,7 @@ How `vne::xwin` is tested in this repository and what belongs in interactive des
 | Layer | Where | What it covers |
 |-------|--------|----------------|
 | **Unit tests** | `tests/` (`vnexwin_tests`) | Factory, null window/manager, event emitter bridge behavior |
-| **Examples** | `examples/` | Run by hand on a real window system; CI does not build them. `example_13_window_resize` checks itself and logs PASS, FAIL or SKIP |
+| **Examples** | `examples/` | Run by hand on a real window system; CI does not build them |
 | **Desktop / device validation** | Manual examples + **`vnetestbed`** | Real backends (Cocoa, Win32, X11/Wayland, UIKit, WASM shell): multi-window, DPI, focus, input |
 
 Unit tests are headless-friendly. They do not substitute for clicking through a real window on each platform.

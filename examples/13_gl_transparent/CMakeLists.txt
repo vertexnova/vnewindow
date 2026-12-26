@@ -1,5 +1,5 @@
 #==============================================================================
-# 08_gl_cube - a spinning cube rendered with OpenGL 3.3 / ES 3.0
+# 13_gl_transparent - a transparent window over the desktop
 #==============================================================================
 
-vne_add_example(example_08_gl_cube SOURCES example.cpp)
+vne_add_example(example_13_gl_transparent SOURCES example.cpp)

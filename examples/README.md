@@ -59,7 +59,7 @@ Executables land in `build/<lib_type>/bin/examples/`.
 
 ## Available Examples
 
-**Window features** (01-07, 12-14)
+**Window features** (01-09)
 
 | Example | Description |
 |---------|-------------|
@@ -70,22 +70,22 @@ Executables land in `build/<lib_type>/bin/examples/`.
 | `example_05_monitors` | List displays; go fullscreen or borderless on each. |
 | `example_06_clipboard` | Copy and paste text between the window and other applications. |
 | `example_07_native_handle` | Inspect `NativeWindowHandle`, DPI, framebuffer size and capabilities. |
-| `example_12_window_icon` | Change the window icon; the title names its color, and on Linux and the web the window takes it too. |
-| `example_13_window_resize` | Resize, maximize, fullscreen, minimize, hide and more, checked without a user: logs PASS, FAIL or SKIP. Not built for mobile. |
-| `example_14_window_options` | Open windows with one start option each: undecorated, fixed size, limits, maximized, on top, unfocused. |
+| `example_08_window_icon` | Change the window icon; the title names its color, and on Linux and the web the window takes it too. |
+| `example_09_window_options` | Open windows with one start option each: undecorated, fixed size, limits, maximized, on top, unfocused. |
 
-**Rendering with OpenGL** (08-11, 15)
+**Rendering with OpenGL** (10-15)
 
 | Example | Description |
 |---------|-------------|
-| `example_08_gl_cube` | A renderer on top of xwin: spinning cube, input, resize, vsync. |
-| `example_09_gl_multi_viewport` | Perspective, from-above, front and side views of one scene in one window. |
-| `example_10_gl_multi_window` | One GL context per window; close windows while others render. |
-| `example_11_gl_transparent` | A transparent window with the cube over the desktop. |
-| `example_15_gl_render_thread` | Window and events on the main thread, rendering on another; in a browser a Web Worker that owns the canvas. |
+| `example_10_gl_cube` | A renderer on top of xwin: spinning cube, input, resize, vsync. |
+| `example_11_gl_multi_viewport` | Perspective, from-above, front and side views of one scene in one window. |
+| `example_12_gl_multi_window` | One GL context per window; close windows while others render. |
+| `example_13_gl_transparent` | A transparent window with the cube over the desktop. |
+| `example_14_gl_render_thread` | Window and events on the main thread, rendering on another; in a browser a Web Worker that owns the canvas. |
+| `example_15_gl_resize_canvas` | The window width animates from 10 pixels to full and back while the cube renders, like webgpu-samples/resizeCanvas. Not built for mobile. |
 
-`08` to `11` and `15` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, WebGL2 on the web.
-They are not built for other platforms yet. `08` and `09` log a `[perf]` line once a second: frame
+`10` to `15` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, WebGL2 on the web.
+They are not built for other platforms yet. `10`, `11`, `14` and `15` log a `[perf]` line once a second: frame
 rate, average and worst frame time, and how it splits between drawing and presenting.
 
 <!-- markdownlint-enable MD060 -->
@@ -107,19 +107,19 @@ touches them.
 | `05` | `L`, `1`..`9`, `B`, `W` | Each monitor listed; window covers the chosen one and returns |
 | `06` | `C`, paste in a text editor; copy there, `V` (in a browser `Ctrl+V` or `Cmd+V`) | Text crosses applications and browser windows (not on Wayland); the window title shows it |
 | `07` | Resize, move to another display, `H` | Framebuffer size and scale match the display |
-| `08` | Drag, scroll, resize, `V`, the `03` keys | White frame stays on the window edge; cross stays under the pointer; `V` changes the frame time |
-| `09` | Move over each view, scroll, drag the top-left one, `1`..`4`, `0`, resize | Views keep their places and aspect; the frame and cross follow the pointer |
-| `10` | `N` twice; `C` on a child; minimize one | Others keep rendering |
-| `11` | `Up`, `Down` | Desktop visible through the background |
-| `12` | `I` | The title says orange, green, blue (on Linux the window turns that color too); the title bar or taskbar shows a disc of that color (not on macOS, Wayland or GNOME) |
-| `13` | Copy a word first, start, do not touch anything | The last line reports 0 failed; minimize is skipped on Wayland, fullscreen in a browser |
-| `14` | `1` to `6`; `C` or the title bar closes a window | Each window behaves as its title says. Known issue: on GNOME with X11, `4` opens at normal size |
-| `15` | Drag, resize; `S`, then click and resize; close while slow | White frame stays on the window edge; clicks are logged at once and the event loop gap stays short; clean exit |
+| `08` | `I` | The title says orange, green, blue (on Linux the window turns that color too); the title bar or taskbar shows a disc of that color (not on macOS, Wayland or GNOME) |
+| `09` | `1` to `6`; `C` or the title bar closes a window | Each window behaves as its title says. Known issue: on GNOME with X11, `4` opens at normal size |
+| `10` | Drag, scroll, resize, `V`, the `03` keys | White frame stays on the window edge; cross stays under the pointer; `V` changes the frame time |
+| `11` | Move over each view, scroll, drag the top-left one, `1`..`4`, `0`, resize | Views keep their places and aspect; the frame and cross follow the pointer |
+| `12` | `N` twice; `C` on a child; minimize one | Others keep rendering |
+| `13` | `Up`, `Down` | Desktop visible through the background |
+| `14` | Drag, resize; `S`, then click and resize; close while slow | White frame stays on the window edge; clicks are logged at once and the event loop gap stays short; clean exit |
+| `15` | Watch; `Space` pauses | White frame stays on the window edge at every width; `[perf]` counts a size change per frame |
 
 **Web:** run `./scripts/build_wasm.sh --serve` and open an example's `.html`. Multiple windows appear
 as panels inside the page desktop (`#vne-desktop`); click a panel before typing. Panels are tiled
 until the program moves or resizes a window; from then on each keeps the place and size it is given.
-The server sends the cross-origin isolation headers that threads need, so `15` only runs when served
+The server sends the cross-origin isolation headers that threads need, so `14` only runs when served
 this way or by a server that does the same.
 
 **iOS, visionOS:** rotate, background and return, touch with two fingers.
@@ -130,8 +130,8 @@ GNOME ignores icons that a window sets. It takes the dock icon from an installed
 whose name and `StartupWMClass` match the window, on X11 and Wayland alike:
 
 ```bash
-examples/12_window_icon/install_desktop_entry.sh <path-to>/example_12_window_icon
-examples/12_window_icon/install_desktop_entry.sh --remove
+examples/08_window_icon/install_desktop_entry.sh <path-to>/example_08_window_icon
+examples/08_window_icon/install_desktop_entry.sh --remove
 ```
 
 ## Adding a New Example

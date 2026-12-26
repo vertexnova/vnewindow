@@ -10,7 +10,7 @@
  */
 
 /**
- * 15_gl_render_thread - Window and events on the main thread, rendering on another one.
+ * 14_gl_render_thread - Window and events on the main thread, rendering on another one.
  *
  * The rules this shows:
  *  - Only the main thread calls xwin and handles events. It passes what the renderer needs in one
@@ -91,7 +91,7 @@ class GlRenderThreadExample final : public vne::xwin::examples::ExampleBase {
 
     vne::xwin::examples::ExampleConfig configure() override {
         vne::xwin::examples::ExampleConfig config;
-        config.title = "15 GL Render Thread - S = slow renderer";
+        config.title = "14 GL Render Thread - S = slow renderer";
         config.width = 960U;
         config.height = 640U;
         config.owns_rendering = true;

@@ -1,5 +1,5 @@
 #==============================================================================
-# 13_window_resize - size and state changes checked without a user
+# 12_gl_multi_window - several windows rendering at once
 #==============================================================================
 
-vne_add_example(example_13_window_resize SOURCES example.cpp)
+vne_add_example(example_12_gl_multi_window SOURCES example.cpp)

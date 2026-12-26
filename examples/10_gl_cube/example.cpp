@@ -10,7 +10,7 @@
  */
 
 /**
- * 08_gl_cube - A renderer on top of vne::xwin.
+ * 10_gl_cube - A renderer on top of vne::xwin.
  *
  * A spinning cube: drag to turn it, scroll to move closer. The white frame runs along the edge of
  * the framebuffer and the cross follows the pointer, so mistakes in size, DPI scale or coordinates
@@ -37,7 +37,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
    public:
     vne::xwin::examples::ExampleConfig configure() override {
         vne::xwin::examples::ExampleConfig config;
-        config.title = "08 GL Cube";
+        config.title = "10 GL Cube";
         config.width = 960U;
         config.height = 640U;
         config.cap_frame_rate = false;  // vsync sets the pace
@@ -158,7 +158,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
         char title[96];
         std::snprintf(title,
                       sizeof(title),
-                      "08 GL Cube - %.2f ms, vsync %s",
+                      "10 GL Cube - %.2f ms, vsync %s",
                       static_cast<double>(titled_ms_),
                       is_vsync_on_ ? "on" : "off");
         view_->window()->setTitle(title);

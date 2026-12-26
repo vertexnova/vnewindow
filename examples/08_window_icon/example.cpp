@@ -10,7 +10,7 @@
  */
 
 /**
- * 12_window_icon - Change the window icon.
+ * 08_window_icon - Change the window icon.
  *
  * Press I: the icon becomes the next colored disc, and the window title names the color. Look for
  * the disc in the title bar, taskbar or Alt-Tab list. Where the examples have OpenGL (Linux and the
@@ -83,7 +83,7 @@ class WindowIconExample final : public vne::xwin::examples::ExampleBase {
    public:
     vne::xwin::examples::ExampleConfig configure() override {
         vne::xwin::examples::ExampleConfig config;
-        config.title = "12 Window Icon";
+        config.title = "08 Window Icon";
         config.width = 640U;
         config.height = 400U;
         config.owns_rendering = true;
@@ -128,7 +128,7 @@ class WindowIconExample final : public vne::xwin::examples::ExampleBase {
         painter_->setColor(static_cast<float>(color.red) / 255.0F,
                            static_cast<float>(color.green) / 255.0F,
                            static_cast<float>(color.blue) / 255.0F);
-        window_->setTitle(std::string("12 Window Icon - ") + color.name + " (I = next)");
+        window_->setTitle(std::string("08 Window Icon - ") + color.name + " (I = next)");
         VNE_LOG_INFO << "icon: " << color.name;
     }
 

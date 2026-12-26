@@ -10,7 +10,7 @@
  */
 
 /**
- * 11_gl_transparent - The cube over the desktop.
+ * 13_gl_transparent - The cube over the desktop.
  *
  * Transparency is requested when the window is created (WindowDescriptor::transparent) and needs
  * a compositor on X11. Up and Down change how much of the background color covers the desktop.
@@ -30,7 +30,7 @@ class GlTransparentExample final : public vne::xwin::examples::ExampleBase {
    public:
     vne::xwin::examples::ExampleConfig configure() override {
         vne::xwin::examples::ExampleConfig config;
-        config.title = "11 GL Transparent";
+        config.title = "13 GL Transparent";
         config.width = 640U;
         config.height = 480U;
         config.transparent = true;
