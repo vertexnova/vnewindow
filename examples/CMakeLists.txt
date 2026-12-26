@@ -125,7 +125,6 @@ if(NOT VNE_TARGET_PLATFORM MATCHES "^(iOS|visionOS|Android)$")
     add_subdirectory(13_window_resize)
 endif()
 add_subdirectory(14_window_options)
-# On the web, WebGL on another thread needs the canvas handed over to it, which this example does not do.
-if(TARGET vne_example_gl AND NOT VNE_TARGET_PLATFORM STREQUAL "Web")
+if(TARGET vne_example_gl)
     add_subdirectory(15_gl_render_thread)
 endif()

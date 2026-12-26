@@ -82,7 +82,7 @@ Executables land in `build/<lib_type>/bin/examples/`.
 | `example_09_gl_multi_viewport` | Perspective, from-above, front and side views of one scene in one window. |
 | `example_10_gl_multi_window` | One GL context per window; close windows while others render. |
 | `example_11_gl_transparent` | A transparent window with the cube over the desktop. |
-| `example_15_gl_render_thread` | Window and events on the main thread, rendering on another. Not built for the web. |
+| `example_15_gl_render_thread` | Window and events on the main thread, rendering on another; in a browser a Web Worker that owns the canvas. |
 
 `08` to `11` and `15` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, WebGL2 on the web.
 They are not built for other platforms yet. `08` and `09` log a `[perf]` line once a second: frame
@@ -117,7 +117,10 @@ touches them.
 | `15` | Drag, resize; `S`, then click and resize; close while slow | White frame stays on the window edge; clicks are logged at once and the event loop gap stays short; clean exit |
 
 **Web:** run `./scripts/build_wasm.sh --serve` and open an example's `.html`. Multiple windows appear
-as panels inside the page desktop (`#vne-desktop`); click a panel before typing.
+as panels inside the page desktop (`#vne-desktop`); click a panel before typing. Panels are tiled
+until the program moves or resizes a window; from then on each keeps the place and size it is given.
+The server sends the cross-origin isolation headers that threads need, so `15` only runs when served
+this way or by a server that does the same.
 
 **iOS, visionOS:** rotate, background and return, touch with two fingers.
 

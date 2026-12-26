@@ -19,6 +19,11 @@
  *    getters that are allowed there: the sizes, getDpiScale() and getNativeHandle().
  *  - The render thread is joined before the window is destroyed.
  *
+ * In a browser the render thread is a Web Worker. The page canvas is handed to it as an
+ * OffscreenCanvas when it starts, and it draws one frame per browser callback: a worker shows
+ * its canvas only when it returns to the browser. Threads need a cross-origin isolated page, as
+ * scripts/build_wasm.sh --serve provides.
+ *
  * Drag turns the cube, and the cross follows the pointer. S makes every frame take 200 ms: the cube
  * stutters, while clicks are still logged at once and the main loop's longest gap stays short.
  *
@@ -37,9 +42,18 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+
+#if defined(__EMSCRIPTEN__)
+#include "vertexnova/xwin/wasm_canvas_transfer.h"
+
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+#include <pthread.h>
+#endif
 
 namespace {
 
@@ -48,7 +62,6 @@ using Clock = std::chrono::steady_clock;
 constexpr float kSpinRadiansPerSecond = 0.6F;
 constexpr float kDragRadiansPerUnit = 0.01F;
 constexpr std::chrono::milliseconds kSlowFrame{200};
-constexpr std::chrono::milliseconds kHiddenPause{16};
 
 /** Everything the render thread needs to know. Written by the main thread, copied once per frame. */
 struct Scene {
@@ -58,6 +71,15 @@ struct Scene {
     bool is_dragging = false;
     bool is_shown = true;  ///< isVisible() and isMinimized() may only be asked on the main thread
     bool is_slow = false;
+    bool is_vsync_on = true;
+};
+
+/** What only the render thread touches. */
+struct RenderState {
+    std::unique_ptr<vne::xwin::examples::CubeView> view;
+    vne::xwin::examples::PerfStats stats;
+    Clock::time_point last = Clock::now();
+    float spin = 0.0F;
     bool is_vsync_on = true;
 };
 
@@ -80,8 +102,7 @@ class GlRenderThreadExample final : public vne::xwin::examples::ExampleBase {
         window_ = mgr.getPrimaryWindow();
         VNE_LOG_INFO << "Controls: drag=turn  S=slow renderer  V=vsync  ESC=quit";
         last_frame_ = report_start_ = Clock::now();
-        render_thread_ = std::thread([this] { renderLoop(); });
-        return true;
+        return startRendering();
     }
 
     // -- Main thread ------------------------------------------------------------------------------
@@ -152,11 +173,38 @@ class GlRenderThreadExample final : public vne::xwin::examples::ExampleBase {
     }
 
    private:
+    bool startRendering() {
+#if defined(__EMSCRIPTEN__)
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        // From here on only the worker may draw into the canvas or size it.
+        emscripten_pthread_attr_settransferredcanvases(&attr, window_->getNativeHandle().canvas_id);
+        vne::xwin::markCanvasControlTransferred();
+        is_rendering_ = pthread_create(&render_thread_, &attr, &GlRenderThreadExample::renderThreadMain, this) == 0;
+        pthread_attr_destroy(&attr);
+        if (!is_rendering_) {
+            VNE_LOG_ERROR << "No render thread: the page must be cross-origin isolated, as "
+                             "scripts/build_wasm.sh --serve serves it.";
+        }
+        return is_rendering_;
+#else
+        render_thread_ = std::thread([this] { renderLoop(); });
+        return true;
+#endif
+    }
+
     void stopRendering() {
         should_quit_ = true;
+#if defined(__EMSCRIPTEN__)
+        if (is_rendering_) {
+            is_rendering_ = false;
+            pthread_join(render_thread_, nullptr);
+        }
+#else
         if (render_thread_.joinable()) {
             render_thread_.join();
         }
+#endif
     }
 
     /** The longest time between two rounds of the event loop: how late an event may be handled. */
@@ -174,46 +222,82 @@ class GlRenderThreadExample final : public vne::xwin::examples::ExampleBase {
 
     // -- Render thread ----------------------------------------------------------------------------
 
+    /** Creates the GL context on the calling thread. @return False with the reason logged. */
+    bool beginRendering() {
+        render_state_ = std::make_unique<RenderState>();
+        render_state_->view = vne::xwin::examples::CubeView::create(window_);
+        if (!render_state_->view) {
+            render_state_.reset();
+            has_failed_ = true;
+            return false;
+        }
+        return true;
+    }
+
+#if defined(__EMSCRIPTEN__)
+    static void* renderThreadMain(void* user_data) {
+        auto* self = static_cast<GlRenderThreadExample*>(user_data);
+        if (self->beginRendering()) {
+            // The registered loop keeps the worker alive after this function returns.
+            emscripten_set_main_loop_arg(&GlRenderThreadExample::renderCallback, self, 0, false);
+        }
+        return nullptr;
+    }
+
+    static void renderCallback(void* user_data) {
+        auto* self = static_cast<GlRenderThreadExample*>(user_data);
+        if (self->should_quit_) {
+            self->render_state_.reset();  // the context goes with the thread that made it
+            emscripten_cancel_main_loop();
+            pthread_exit(nullptr);
+        }
+        self->renderFrame();
+    }
+#else
     void renderLoop() {
-        const auto view = vne::xwin::examples::CubeView::create(window_);
-        if (!view) {
-            has_failed_ = true;  // the reason is logged
+        constexpr std::chrono::milliseconds kHiddenPause{16};
+        if (!beginRendering()) {
             return;
         }
-        vne::xwin::examples::PerfStats stats;
-        Clock::time_point last = Clock::now();
-        float spin = 0.0F;
-        bool is_vsync_on = true;
-
         while (!should_quit_) {
-            const Scene scene = copyScene();
-            const Clock::time_point now = Clock::now();
-            const float seconds = std::chrono::duration<float>(now - last).count();
-            last = now;
-            if (!scene.is_shown) {
+            if (!renderFrame()) {
                 std::this_thread::sleep_for(kHiddenPause);  // a swap may not wait here
-                continue;
             }
-            if (scene.is_vsync_on != is_vsync_on) {
-                is_vsync_on = scene.is_vsync_on;
-                view->setVSync(is_vsync_on);
-            }
-            if (!scene.is_dragging) {
-                spin += seconds * kSpinRadiansPerSecond;
-            }
-
-            vne::xwin::examples::CubeFrame frame;
-            frame.yaw = spin + scene.yaw;
-            frame.pitch = scene.pitch;
-            frame.border_pixels = std::max(2.0F, std::round(3.0F * window_->getDpiScale()));
-            if (scene.pointer) {
-                frame.marker = vne::xwin::examples::toFramebuffer(*window_, scene.pointer->x, scene.pointer->y);
-            }
-            if (scene.is_slow) {
-                std::this_thread::sleep_for(kSlowFrame);
-            }
-            stats.add(view->render(frame), window_->getFramebufferSize());
         }
+        render_state_.reset();
+    }
+#endif
+
+    /** @return False when the window is not shown and nothing was drawn. */
+    bool renderFrame() {
+        RenderState& state = *render_state_;
+        const Scene scene = copyScene();
+        const Clock::time_point now = Clock::now();
+        const float seconds = std::chrono::duration<float>(now - state.last).count();
+        state.last = now;
+        if (!scene.is_shown) {
+            return false;
+        }
+        if (scene.is_vsync_on != state.is_vsync_on) {
+            state.is_vsync_on = scene.is_vsync_on;
+            state.view->setVSync(state.is_vsync_on);
+        }
+        if (!scene.is_dragging) {
+            state.spin += seconds * kSpinRadiansPerSecond;
+        }
+
+        vne::xwin::examples::CubeFrame frame;
+        frame.yaw = state.spin + scene.yaw;
+        frame.pitch = scene.pitch;
+        frame.border_pixels = std::max(2.0F, std::round(3.0F * window_->getDpiScale()));
+        if (scene.pointer) {
+            frame.marker = vne::xwin::examples::toFramebuffer(*window_, scene.pointer->x, scene.pointer->y);
+        }
+        if (scene.is_slow) {
+            std::this_thread::sleep_for(kSlowFrame);
+        }
+        state.stats.add(state.view->render(frame), window_->getFramebufferSize());
+        return true;
     }
 
     [[nodiscard]] Scene copyScene() {
@@ -227,7 +311,13 @@ class GlRenderThreadExample final : public vne::xwin::examples::ExampleBase {
     Scene scene_;  ///< Guarded by mutex_
     std::atomic<bool> should_quit_{false};
     std::atomic<bool> has_failed_{false};
+    std::unique_ptr<RenderState> render_state_;  ///< Only the render thread touches it
+#if defined(__EMSCRIPTEN__)
+    pthread_t render_thread_{};
+    bool is_rendering_ = false;
+#else
     std::thread render_thread_;
+#endif
 
     Clock::time_point last_frame_;
     Clock::time_point report_start_;

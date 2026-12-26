@@ -205,7 +205,19 @@ run_serve() {
         exit 1
     fi
     cd "$SERVE_DIR"
-    "$py_cmd" -m http.server 8080
+    # Threads need SharedArrayBuffer, which a browser only offers to a cross-origin isolated page.
+    "$py_cmd" -c '
+import http.server
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+http.server.ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+'
 }
 
 # ---------------------------------------------------------------------------
