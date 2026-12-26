@@ -11,33 +11,22 @@
 
 #include "win32_platform.h"
 
+#include "win32_system_function.h"
 #include "win32_window.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace vne::xwin {
 namespace {
 
-/** Looks up a function that older Windows versions do not have. */
-template<typename Function>
-Function systemFunction(const wchar_t* library, const char* name) noexcept {
-    HMODULE module = GetModuleHandleW(library);
-    if (module == nullptr) {
-        module = LoadLibraryW(library);
-    }
-    if (module == nullptr) {
-        return nullptr;
-    }
-    return reinterpret_cast<Function>(reinterpret_cast<void*>(GetProcAddress(module, name)));
-}
-
 UINT monitorDpi(HMONITOR monitor) noexcept {
     using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
-    static const auto get_dpi = systemFunction<GetDpiForMonitorFn>(L"shcore.dll", "GetDpiForMonitor");
+    static const auto s_get_dpi = systemFunction<GetDpiForMonitorFn>(L"shcore.dll", "GetDpiForMonitor");
     UINT x = USER_DEFAULT_SCREEN_DPI;
     UINT y = USER_DEFAULT_SCREEN_DPI;
     constexpr int kEffectiveDpi = 0;
-    if (get_dpi == nullptr || FAILED(get_dpi(monitor, kEffectiveDpi, &x, &y))) {
+    if (s_get_dpi == nullptr || FAILED(s_get_dpi(monitor, kEffectiveDpi, &x, &y))) {
         return USER_DEFAULT_SCREEN_DPI;
     }
     return x;
@@ -138,7 +127,7 @@ bool Win32Platform::connect(std::string& error) {
     window_class.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
     window_class.lpszClassName = kWindowClass;
     if (RegisterClassExW(&window_class) != 0) {
-        class_registered_ = true;
+        is_class_registered_ = true;
     } else if (GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         error = "RegisterClassExW failed, error " + std::to_string(GetLastError()) + ".";
         return false;
@@ -157,9 +146,9 @@ void Win32Platform::disconnect() {
         DestroyWindow(helper_);
         helper_ = nullptr;
     }
-    if (class_registered_) {
+    if (is_class_registered_) {
         UnregisterClassW(kWindowClass, GetModuleHandleW(nullptr));
-        class_registered_ = false;
+        is_class_registered_ = false;
     }
 }
 
@@ -223,17 +212,17 @@ std::string Win32Platform::clipboardText() {
 
 UINT Win32Platform::dpiOf(HWND window) noexcept {
     using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
-    static const auto get_dpi = systemFunction<GetDpiForWindowFn>(L"user32.dll", "GetDpiForWindow");
+    static const auto s_get_dpi = systemFunction<GetDpiForWindowFn>(L"user32.dll", "GetDpiForWindow");
     const UINT dpi =
-        get_dpi != nullptr ? get_dpi(window) : monitorDpi(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+        s_get_dpi != nullptr ? s_get_dpi(window) : monitorDpi(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
     return dpi != 0U ? dpi : USER_DEFAULT_SCREEN_DPI;
 }
 
 void Win32Platform::frameFromClient(RECT& rect, DWORD style, DWORD ex_style, UINT dpi) noexcept {
     using AdjustFn = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
-    static const auto adjust_for_dpi = systemFunction<AdjustFn>(L"user32.dll", "AdjustWindowRectExForDpi");
-    if (adjust_for_dpi != nullptr) {
-        adjust_for_dpi(&rect, style, FALSE, ex_style, dpi);
+    static const auto s_adjust_for_dpi = systemFunction<AdjustFn>(L"user32.dll", "AdjustWindowRectExForDpi");
+    if (s_adjust_for_dpi != nullptr) {
+        s_adjust_for_dpi(&rect, style, FALSE, ex_style, dpi);
     } else {
         AdjustWindowRectEx(&rect, style, FALSE, ex_style);
     }

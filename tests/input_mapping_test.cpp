@@ -10,8 +10,12 @@
  */
 
 #include "vertexnova/xwin/input_mapping.h"
+#include "vertexnova/xwin/window_factory.h"
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <vector>
 
 namespace {
 
@@ -33,6 +37,21 @@ TEST(InputMappingTest, Win32MouseTokenKeepsMessageAndWParamApart) {
     vne::xwin::unpackWin32Mouse(vne::xwin::packWin32Mouse(kXButtonDown, kWParam), &msg, &w_param);
     EXPECT_EQ(msg, kXButtonDown);
     EXPECT_EQ(w_param, kWParam);
+}
+
+TEST(InputMappingTest, WaylandMapsTheSideButtonsLikeX11) {
+    using vne::events::MouseButton;
+    const std::vector<vne::xwin::WindowAPI> built = vne::xwin::WindowFactory::getAvailableWindowAPIs();
+    if (std::find(built.begin(), built.end(), vne::xwin::WindowAPI::eWaylandWindow) == built.end()) {
+        GTEST_SKIP() << "built without the Wayland backend";
+    }
+    const auto map = [](std::uint32_t code) {
+        return vne::xwin::mapNativeMouseToEvents(vne::xwin::WindowAPI::eWaylandWindow,
+                                                 vne::xwin::packWaylandNativeMouse(code));
+    };
+    EXPECT_EQ(map(0x113), MouseButton::eButton3);  // BTN_SIDE, back
+    EXPECT_EQ(map(0x114), MouseButton::eButton4);  // BTN_EXTRA, forward
+    EXPECT_EQ(map(0x117), MouseButton::eUnknown);  // BTN_TASK
 }
 
 }  // namespace

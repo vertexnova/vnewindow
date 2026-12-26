@@ -55,7 +55,7 @@ class Win32Platform final : public INativePlatform {
    private:
     /** Hidden; owns the clipboard so that it survives the application's windows. */
     HWND helper_ = nullptr;
-    bool class_registered_ = false;
+    bool is_class_registered_ = false;
 };
 
 [[nodiscard]] std::wstring utf8ToWide(const std::string& utf8);

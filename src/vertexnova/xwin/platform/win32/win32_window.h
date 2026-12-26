@@ -79,11 +79,11 @@ class Win32NativeWindow final : public INativeWindow {
     WindowLimits limits_{};
     WindowCursor cursor_ = WindowCursor::eNormal;
     /** Fullscreen or borderless: the window covers a monitor and its frame is saved. */
-    bool covering_ = false;
+    bool is_covering_ = false;
     DWORD saved_style_ = 0;
     WINDOWPLACEMENT saved_placement_{};
     int show_command_ = SW_SHOWNORMAL;  ///< How show() brings the window up for the first time
-    bool in_size_move_ = false;
+    bool is_in_size_move_ = false;
     unsigned int held_buttons_ = 0;  ///< Bit per button, for mouse capture
     wchar_t high_surrogate_ = 0;
 };

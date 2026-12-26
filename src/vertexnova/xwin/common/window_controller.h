@@ -24,8 +24,10 @@
 
 #include <vertexnova/events/types.h>
 
+#include <array>
 #include <atomic>
 #include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -45,7 +47,7 @@ class WindowRegistry;
  */
 class WindowController final {
    public:
-    WindowController(WindowRegistry& manager,
+    WindowController(WindowRegistry& registry,
                      WindowAPI api,
                      const WindowCapabilities& capabilities,
                      const WindowDescriptor& descriptor);
@@ -64,7 +66,7 @@ class WindowController final {
     // =============================================================================================
 
     [[nodiscard]] bool create(std::unique_ptr<INativeWindow> native, std::string& error);
-    /** @brief Closes and drops the native window and the manager; only getters work afterwards. */
+    /** @brief Closes and drops the native window and the registry; only getters work afterwards. */
     void detach();
     [[nodiscard]] INativeWindow* native() const noexcept { return native_.get(); }
 
@@ -94,7 +96,7 @@ class WindowController final {
 
     [[nodiscard]] vne::events::WindowId id() const noexcept { return id_; }
     [[nodiscard]] WindowAPI api() const noexcept { return api_; }
-    [[nodiscard]] bool isOpen() const noexcept { return open_.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isOpen() const noexcept { return is_open_.load(std::memory_order_acquire); }
     [[nodiscard]] WindowSize size() const noexcept { return unpack(size_.load(std::memory_order_acquire)); }
     [[nodiscard]] WindowSize framebufferSize() const noexcept {
         return unpack(framebuffer_size_.load(std::memory_order_acquire));
@@ -107,12 +109,12 @@ class WindowController final {
     [[nodiscard]] const WindowLimits& limits() const noexcept { return limits_; }
     [[nodiscard]] const std::string& title() const noexcept { return title_; }
     [[nodiscard]] WindowCursor cursor() const noexcept { return cursor_; }
-    [[nodiscard]] bool isMinimized() const noexcept { return minimized_; }
-    [[nodiscard]] bool isVisible() const noexcept { return visible_; }
-    [[nodiscard]] bool isFocused() const noexcept { return focused_; }
-    [[nodiscard]] bool isResizable() const noexcept { return resizable_; }
-    [[nodiscard]] bool isAlwaysOnTop() const noexcept { return always_on_top_; }
-    [[nodiscard]] bool isTransparent() const noexcept { return transparent_; }
+    [[nodiscard]] bool isMinimized() const noexcept { return is_minimized_; }
+    [[nodiscard]] bool isVisible() const noexcept { return is_visible_; }
+    [[nodiscard]] bool isFocused() const noexcept { return is_focused_; }
+    [[nodiscard]] bool isResizable() const noexcept { return is_resizable_; }
+    [[nodiscard]] bool isAlwaysOnTop() const noexcept { return is_always_on_top_; }
+    [[nodiscard]] bool isTransparent() const noexcept { return is_transparent_; }
 
     // =============================================================================================
     // Reports from the backend: window state
@@ -153,12 +155,14 @@ class WindowController final {
 
    private:
     static constexpr std::size_t kMouseButtonCount = 8U;
+    static constexpr unsigned int kSizeShift = 32U;
 
+    /** A size is published as one word, so that a render thread never sees half of a change. */
     [[nodiscard]] static uint64_t pack(WindowSize size) noexcept {
-        return (static_cast<uint64_t>(size.width) << 32U) | size.height;
+        return (static_cast<uint64_t>(size.width) << kSizeShift) | size.height;
     }
     [[nodiscard]] static WindowSize unpack(uint64_t packed) noexcept {
-        return {static_cast<uint32_t>(packed >> 32U), static_cast<uint32_t>(packed & 0xFFFFFFFFULL)};
+        return {static_cast<uint32_t>(packed >> kSizeShift), static_cast<uint32_t>(packed)};
     }
 
     /** @brief True while commands may reach the native window. Also checks the calling thread. */
@@ -167,13 +171,13 @@ class WindowController final {
     void restoreCursor();
     void markDestroyed();
 
-    WindowRegistry* manager_;
+    WindowRegistry* registry_;
     const vne::events::WindowId id_;
     const WindowAPI api_;
     const WindowCapabilities capabilities_;
     WindowDescriptor descriptor_;
 
-    std::atomic<bool> open_{false};
+    std::atomic<bool> is_open_{false};
     std::atomic<uint64_t> size_{0U};
     std::atomic<uint64_t> framebuffer_size_{0U};
     std::atomic<float> scale_{1.0F};
@@ -185,15 +189,15 @@ class WindowController final {
     WindowMode mode_ = WindowMode::eWindowed;
     WindowLimits limits_{};
     WindowCursor cursor_ = WindowCursor::eNormal;
-    bool creating_ = false;
-    bool destroyed_ = false;
-    bool minimized_ = false;
-    bool focused_ = false;
-    bool visible_ = false;
-    bool resizable_ = false;
-    bool always_on_top_ = false;
-    bool transparent_ = false;
-    float safe_area_[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+    bool is_creating_ = false;
+    bool is_destroyed_ = false;
+    bool is_minimized_ = false;
+    bool is_focused_ = false;
+    bool is_visible_ = false;
+    bool is_resizable_ = false;
+    bool is_always_on_top_ = false;
+    bool is_transparent_ = false;
+    std::array<float, 4> safe_area_{};  ///< top, left, bottom, right
 
     std::bitset<vne::events::kNumKeyStates> held_keys_;
     std::bitset<kMouseButtonCount> held_buttons_;

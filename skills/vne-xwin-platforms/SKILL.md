@@ -48,9 +48,9 @@ CMake backend toggles live in `src/vertexnova/xwin/CMakeLists.txt`
 Each backend is two `final` classes, `XxxPlatform : INativePlatform` and
 `XxxNativeWindow : INativeWindow`, in `xxx_platform.*` and `xxx_window.*`.
 
-- Rules, state and events live in `WindowImpl` / `WindowManagerImpl`. A backend keeps
+- Rules, state and events live in `WindowController` / `WindowRegistry`. A backend keeps
   no second copy of window state; it reports facts (`controller.notifyResize`,
-  `notifyFocus`, `requestClose`, `key`, `mouseMove`, ...).
+  `notifyFocus`, `requestClose`, `dispatchKey`, `dispatchMouseMove`, ...).
 - Claim a feature in `capabilities()` only if the setter works. The controller never
   calls the setter otherwise.
 - Implement a similar thing the same way as the other backends.
@@ -71,7 +71,7 @@ Each backend is two `final` classes, `XxxPlatform : INativePlatform` and
 
 ## 5. Events
 
-- All events go through `WindowImpl` and `event_emitter`; do not add a second path.
+- All events go through `WindowController` and `event_emitter`; do not add a second path.
 - Honor the descriptor flags that disable events or input.
 
 ## 6. When adding a backend change

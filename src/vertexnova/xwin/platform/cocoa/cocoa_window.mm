@@ -22,6 +22,11 @@
 
 namespace {
 
+/** Seconds between redraws while the user holds a live resize still. */
+constexpr NSTimeInterval kLiveResizeInterval = 1.0 / 60.0;
+/** Trackpad movement that counts as one notch of a wheel. */
+constexpr double kPointsPerNotch = 10.0;
+
 uint8_t modifiersOf(const vne::xwin::CocoaNativeWindow& window, NSEvent* event) {
     return window.controller().mapModifiers(static_cast<uint64_t>(event.modifierFlags));
 }
@@ -196,7 +201,7 @@ CGFloat primaryScreenHeight() {
         return;
     }
     // Trackpads report points, wheels report notches.
-    const double per_notch = event.hasPreciseScrollingDeltas ? 10.0 : 1.0;
+    const double per_notch = event.hasPreciseScrollingDeltas ? kPointsPerNotch : 1.0;
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     self.xwin->controller().dispatchScroll(static_cast<float>(event.scrollingDeltaX / per_notch),
                                            static_cast<float>(event.scrollingDeltaY / per_notch),
@@ -319,7 +324,7 @@ CGFloat primaryScreenHeight() {
     (void)notification;
     [self stopLiveResizeTimer];
     __weak VneXWinWindowDelegate* weak_self = self;
-    live_resize_timer_ = [NSTimer timerWithTimeInterval:1.0 / 60.0
+    live_resize_timer_ = [NSTimer timerWithTimeInterval:kLiveResizeInterval
                                                 repeats:YES
                                                   block:^(NSTimer* timer) {
                                                     (void)timer;
@@ -393,6 +398,20 @@ CGFloat primaryScreenHeight() {
     }
 }
 
+- (void)windowDidFailToEnterFullScreen:(NSWindow*)window {
+    (void)window;
+    if (self.xwin != nullptr) {
+        self.xwin->fullscreenFailed();
+    }
+}
+
+- (void)windowDidFailToExitFullScreen:(NSWindow*)window {
+    (void)window;
+    if (self.xwin != nullptr) {
+        self.xwin->fullscreenFailed();
+    }
+}
+
 @end
 
 namespace vne::xwin {
@@ -424,7 +443,7 @@ void CocoaNativeWindow::reportGeometry() {
     NSView* view = (__bridge NSView*)ns_view_;
     const NSRect bounds = view.bounds;
     const NSRect pixels = [view convertRectToBacking:bounds];
-    if (!covering_ && !fullscreen_) {
+    if (!is_covering_ && !is_fullscreen_) {
         controller_.notifyMode(window.zoomed ? WindowMode::eMaximized : WindowMode::eWindowed);
     }
     controller_.notifyScale(static_cast<float>(window.backingScaleFactor));
@@ -442,7 +461,7 @@ void CocoaNativeWindow::reportPosition() {
 }
 
 void CocoaNativeWindow::focusChanged(bool focused) {
-    key_ = focused;
+    is_key_ = focused;
     if (focused) {
         reassertInputRouting();
     }
@@ -451,8 +470,8 @@ void CocoaNativeWindow::focusChanged(bool focused) {
 }
 
 void CocoaNativeWindow::fullscreenChanged(bool fullscreen) {
-    fullscreen_ = fullscreen;
-    transitioning_ = false;
+    is_fullscreen_ = fullscreen;
+    is_transitioning_ = false;
     // The content view moved to another window; without this key events stop arriving.
     reassertInputRouting();
     controller_.notifyMode(fullscreen ? WindowMode::eFullscreen : WindowMode::eWindowed);
@@ -463,8 +482,16 @@ void CocoaNativeWindow::fullscreenChanged(bool fullscreen) {
     }
 }
 
+void CocoaNativeWindow::fullscreenFailed() {
+    // Whatever was waiting for the transition is dropped: retrying could fail the same way forever.
+    is_transitioning_ = false;
+    has_pending_mode_ = false;
+    controller_.notifyMode(is_fullscreen_ ? WindowMode::eFullscreen : WindowMode::eWindowed);
+    reportGeometry();
+}
+
 void CocoaNativeWindow::pointer(double x, double y, double delta_x, double delta_y, double& out_x, double& out_y) {
-    if (pointer_locked_) {
+    if (is_pointer_locked_) {
         const WindowSize size = controller_.size();
         pointer_x_ = std::clamp(pointer_x_ + delta_x, 0.0, std::max(0.0, size.width - 1.0));
         pointer_y_ = std::clamp(pointer_y_ + delta_y, 0.0, std::max(0.0, size.height - 1.0));
@@ -534,7 +561,7 @@ bool CocoaNativeWindow::create(const WindowDescriptor& descriptor, std::string& 
     ns_window_ = (__bridge_retained void*)window;
     ns_view_ = (__bridge void*)view;
     ns_delegate_ = (__bridge_retained void*)delegate;
-    focused_at_show_ = descriptor.focused;
+    should_focus_on_show_ = descriptor.focused;
 
     reportGeometry();
     reportPosition();
@@ -564,13 +591,13 @@ void CocoaNativeWindow::destroy() {
 
 void CocoaNativeWindow::show() {
     NSWindow* window = windowOf(ns_window_);
-    if (focused_at_show_) {
+    if (should_focus_on_show_) {
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
     } else {
         [window orderFront:nil];
     }
-    focused_at_show_ = true;
+    should_focus_on_show_ = true;
     if (has_pending_mode_) {
         has_pending_mode_ = false;
         applyMode(pending_mode_, pending_monitor_);
@@ -592,7 +619,7 @@ void CocoaNativeWindow::setTitle(const std::string& utf8_title) {
 
 void CocoaNativeWindow::setMode(WindowMode mode, uint32_t monitor) {
     // Fullscreen needs a window on screen, and cannot be changed while AppKit animates.
-    const bool waits = transitioning_ || (mode == WindowMode::eFullscreen && !windowOf(ns_window_).visible);
+    const bool waits = is_transitioning_ || (mode == WindowMode::eFullscreen && !windowOf(ns_window_).visible);
     has_pending_mode_ = waits;
     if (waits) {
         pending_mode_ = mode;
@@ -604,7 +631,7 @@ void CocoaNativeWindow::setMode(WindowMode mode, uint32_t monitor) {
 
 void CocoaNativeWindow::applyMode(WindowMode mode, uint32_t monitor) {
     NSWindow* window = windowOf(ns_window_);
-    if (fullscreen_) {
+    if (is_fullscreen_) {
         if (mode == WindowMode::eFullscreen) {
             return;
         }
@@ -612,7 +639,7 @@ void CocoaNativeWindow::applyMode(WindowMode mode, uint32_t monitor) {
         has_pending_mode_ = mode != WindowMode::eWindowed;
         pending_mode_ = mode;
         pending_monitor_ = monitor;
-        transitioning_ = true;
+        is_transitioning_ = true;
         [window toggleFullScreen:nil];
         return;
     }
@@ -622,7 +649,7 @@ void CocoaNativeWindow::applyMode(WindowMode mode, uint32_t monitor) {
         if (screen != window.screen) {
             [window setFrameOrigin:screen.visibleFrame.origin];
         }
-        transitioning_ = true;
+        is_transitioning_ = true;
         [window toggleFullScreen:nil];  // reported by windowDidEnterFullScreen:
         return;
     }
@@ -641,14 +668,11 @@ void CocoaNativeWindow::applyMode(WindowMode mode, uint32_t monitor) {
 void CocoaNativeWindow::cover(uint32_t monitor) {
     NSWindow* window = windowOf(ns_window_);
     NSScreen* screen = screenFor(window, monitor);
-    if (!covering_) {
-        covering_ = true;
+    if (!is_covering_) {
+        is_covering_ = true;
         saved_style_ = static_cast<uint64_t>(window.styleMask);
         const NSRect frame = window.frame;
-        saved_frame_[0] = frame.origin.x;
-        saved_frame_[1] = frame.origin.y;
-        saved_frame_[2] = frame.size.width;
-        saved_frame_[3] = frame.size.height;
+        saved_frame_ = {frame.origin.x, frame.origin.y, frame.size.width, frame.size.height};
     }
     window.styleMask = NSWindowStyleMaskBorderless | NSWindowStyleMaskMiniaturizable;
     [window setFrame:screen.frame display:YES];
@@ -656,10 +680,10 @@ void CocoaNativeWindow::cover(uint32_t monitor) {
 }
 
 void CocoaNativeWindow::uncover() {
-    if (!covering_) {
+    if (!is_covering_) {
         return;
     }
-    covering_ = false;
+    is_covering_ = false;
     NSWindow* window = windowOf(ns_window_);
     window.styleMask = static_cast<NSWindowStyleMask>(saved_style_);
     [window setFrame:NSMakeRect(saved_frame_[0], saved_frame_[1], saved_frame_[2], saved_frame_[3]) display:YES];
@@ -667,14 +691,14 @@ void CocoaNativeWindow::uncover() {
 }
 
 void CocoaNativeWindow::setPosition(int32_t x, int32_t y) {
-    if (!covering_ && !fullscreen_) {
+    if (!is_covering_ && !is_fullscreen_) {
         [windowOf(ns_window_) setFrameTopLeftPoint:NSMakePoint(x, primaryScreenHeight() - y)];
         reportPosition();
     }
 }
 
 void CocoaNativeWindow::setSize(uint32_t width, uint32_t height) {
-    if (covering_ || fullscreen_) {
+    if (is_covering_ || is_fullscreen_) {
         return;
     }
     NSWindow* window = windowOf(ns_window_);
@@ -706,13 +730,13 @@ void CocoaNativeWindow::setLimits(const WindowLimits& limits) {
 
 void CocoaNativeWindow::setResizable(bool enabled) {
     NSWindow* window = windowOf(ns_window_);
-    const auto current = covering_ ? static_cast<NSWindowStyleMask>(saved_style_) : window.styleMask;
+    const auto current = is_covering_ ? static_cast<NSWindowStyleMask>(saved_style_) : window.styleMask;
     if ((current & NSWindowStyleMaskTitled) == 0) {
         return;  // undecorated windows have no frame to drag
     }
     const NSWindowStyleMask wanted =
         enabled ? (current | NSWindowStyleMaskResizable) : (current & ~NSWindowStyleMaskResizable);
-    if (covering_) {
+    if (is_covering_) {
         saved_style_ = static_cast<uint64_t>(wanted);
     } else {
         window.styleMask = wanted;
@@ -732,11 +756,11 @@ void CocoaNativeWindow::setCursor(WindowCursor cursor) {
 
 /** The pointer is held still only while a window that disabled it has the keyboard. */
 void CocoaNativeWindow::updateCursorAssociation() {
-    const bool lock = cursor_ == WindowCursor::eDisabled && key_;
-    if (lock == pointer_locked_) {
+    const bool lock = cursor_ == WindowCursor::eDisabled && is_key_;
+    if (lock == is_pointer_locked_) {
         return;
     }
-    pointer_locked_ = lock;
+    is_pointer_locked_ = lock;
     if (lock && ns_window_ != nullptr) {
         // Held in the middle of the window, where the invisible cursor applies.
         NSWindow* window = windowOf(ns_window_);

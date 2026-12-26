@@ -87,19 +87,19 @@ bool WasmPlatform::connect(std::string& /*error*/) {
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::keyCallback);
     emscripten_set_visibilitychange_callback(this, 1, &WasmPlatform::visibilityCallback);
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::resizeCallback);
-    connected_ = true;
+    is_connected_ = true;
     return true;
 }
 
 void WasmPlatform::disconnect() {
-    if (!connected_) {
+    if (!is_connected_) {
         return;
     }
     emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, 0, nullptr);
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, 0, nullptr);
     emscripten_set_visibilitychange_callback(nullptr, 0, nullptr);
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, 0, nullptr);
-    connected_ = false;
+    is_connected_ = false;
 }
 
 std::unique_ptr<INativeWindow> WasmPlatform::createWindow(WindowController& controller) {

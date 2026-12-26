@@ -13,6 +13,7 @@
 
 #include "win32_map_key.h"
 #include "win32_platform.h"
+#include "win32_system_function.h"
 
 #include "common/window_controller.h"
 
@@ -21,6 +22,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
 
 namespace vne::xwin {
 namespace {
@@ -28,6 +30,15 @@ namespace {
 /** Drives on_live_resize while the user holds a resize drag still. */
 constexpr UINT_PTR kLiveResizeTimer = 0x564E45;
 constexpr UINT kLiveResizeInterval = 16;  // ms
+/** The low four bits of a WM_SYSCOMMAND belong to Windows. */
+constexpr WPARAM kSystemCommandMask = 0xFFF0U;
+
+/** One bit per mouse button, for capture. */
+constexpr unsigned int kLeftBit = 1U << 0U;
+constexpr unsigned int kRightBit = 1U << 1U;
+constexpr unsigned int kMiddleBit = 1U << 2U;
+constexpr unsigned int kBackBit = 1U << 3U;
+constexpr unsigned int kForwardBit = 1U << 4U;
 
 /** Asks the desktop compositor to honour the alpha the renderer writes. */
 void enableTransparency(HWND window) noexcept {
@@ -38,13 +49,8 @@ void enableTransparency(HWND window) noexcept {
         BOOL transition_on_maximized;
     };
     using EnableBlurFn = HRESULT(WINAPI*)(HWND, const BlurBehind*);
-    static const HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
-    if (dwm == nullptr) {
-        return;
-    }
-    static const auto enable_blur =
-        reinterpret_cast<EnableBlurFn>(reinterpret_cast<void*>(GetProcAddress(dwm, "DwmEnableBlurBehindWindow")));
-    if (enable_blur == nullptr) {
+    static const auto s_enable_blur = systemFunction<EnableBlurFn>(L"dwmapi.dll", "DwmEnableBlurBehindWindow");
+    if (s_enable_blur == nullptr) {
         return;
     }
     // An empty blur region: per-pixel alpha without any blur.
@@ -52,7 +58,7 @@ void enableTransparency(HWND window) noexcept {
     constexpr DWORD kRegion = 0x2;
     const HRGN region = CreateRectRgn(0, 0, -1, -1);
     const BlurBehind blur{kEnable | kRegion, TRUE, region, FALSE};
-    enable_blur(window, &blur);
+    s_enable_blur(window, &blur);
     DeleteObject(region);
 }
 
@@ -60,15 +66,15 @@ unsigned int buttonBit(UINT message, WPARAM wparam) noexcept {
     switch (message) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
-            return 1U;
+            return kLeftBit;
         case WM_RBUTTONDOWN:
         case WM_RBUTTONUP:
-            return 2U;
+            return kRightBit;
         case WM_MBUTTONDOWN:
         case WM_MBUTTONUP:
-            return 4U;
+            return kMiddleBit;
         default:
-            return GET_XBUTTON_WPARAM(wparam) == XBUTTON1 ? 8U : 16U;
+            return GET_XBUTTON_WPARAM(wparam) == XBUTTON1 ? kBackBit : kForwardBit;
     }
 }
 
@@ -129,11 +135,11 @@ LRESULT Win32NativeWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lpa
         // While an edge or the title bar is dragged, the application's loop is parked inside
         // DefWindowProc, so on_live_resize is called from here.
         case WM_ENTERSIZEMOVE:
-            in_size_move_ = true;
+            is_in_size_move_ = true;
             return 0;
         case WM_EXITSIZEMOVE:
             KillTimer(window, kLiveResizeTimer);
-            in_size_move_ = false;
+            is_in_size_move_ = false;
             return 0;
         case WM_TIMER:
             if (wparam == kLiveResizeTimer) {
@@ -143,11 +149,11 @@ LRESULT Win32NativeWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lpa
             break;
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-            if (!covering_ && limits_.has_min_size) {
+            if (!is_covering_ && limits_.has_min_size) {
                 const SIZE frame = frameSize(limits_.min_size.width, limits_.min_size.height);
                 info->ptMinTrackSize = {frame.cx, frame.cy};
             }
-            if (!covering_ && limits_.has_max_size) {
+            if (!is_covering_ && limits_.has_max_size) {
                 const SIZE frame = frameSize(limits_.max_size.width, limits_.max_size.height);
                 info->ptMaxTrackSize = {frame.cx, frame.cy};
             }
@@ -177,7 +183,7 @@ LRESULT Win32NativeWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lpa
             break;  // Alt+F4 and friends stay with the system
         case WM_SYSCOMMAND:
             // A lone Alt or F10 would enter a menu loop that stalls the application.
-            if ((wparam & 0xFFF0U) == SC_KEYMENU) {
+            if ((wparam & kSystemCommandMask) == SC_KEYMENU) {
                 return 0;
             }
             break;
@@ -260,13 +266,13 @@ void Win32NativeWindow::handleChar(wchar_t character) {
         high_surrogate_ = character;
         return;
     }
-    wchar_t wide[3] = {character, 0, 0};
+    std::array<wchar_t, 3> wide{character, 0, 0};  // two halves of a surrogate pair and the terminator
     if (IS_LOW_SURROGATE(character) && high_surrogate_ != 0) {
         wide[0] = high_surrogate_;
         wide[1] = character;
     }
     high_surrogate_ = 0;
-    controller_.dispatchText(wideToUtf8(wide).c_str());
+    controller_.dispatchText(wideToUtf8(wide.data()).c_str());
 }
 
 void Win32NativeWindow::handleSize(WPARAM kind) {
@@ -275,13 +281,13 @@ void Win32NativeWindow::handleSize(WPARAM kind) {
         return;
     }
     controller_.notifyMinimized(false);
-    if (!covering_) {
+    if (!is_covering_) {
         controller_.notifyMode(kind == SIZE_MAXIMIZED ? WindowMode::eMaximized : WindowMode::eWindowed);
     }
     reportGeometry();
     updateCursorClip();
     // WM_ENTERSIZEMOVE also starts title-bar moves; only a size change proves this is a resize.
-    if (in_size_move_) {
+    if (is_in_size_move_) {
         SetTimer(hwnd_, kLiveResizeTimer, kLiveResizeInterval, nullptr);
         controller_.liveResizeTick();
     }
@@ -431,8 +437,8 @@ void Win32NativeWindow::cover(uint32_t monitor) {
                   bounds.position.y + static_cast<LONG>(bounds.size.height)};
     }
     const bool visible = IsWindowVisible(hwnd_) != 0;
-    if (!covering_) {
-        covering_ = true;
+    if (!is_covering_) {
+        is_covering_ = true;
         saved_style_ = style();
         saved_placement_.length = sizeof(saved_placement_);
         GetWindowPlacement(hwnd_, &saved_placement_);
@@ -448,10 +454,10 @@ void Win32NativeWindow::cover(uint32_t monitor) {
 }
 
 void Win32NativeWindow::uncover() {
-    if (!covering_) {
+    if (!is_covering_) {
         return;
     }
-    covering_ = false;
+    is_covering_ = false;
     const bool visible = IsWindowVisible(hwnd_) != 0;
     setStyle((saved_style_ & ~static_cast<DWORD>(WS_VISIBLE)) | (visible ? WS_VISIBLE : 0U));
     if (!visible) {
@@ -468,13 +474,13 @@ void Win32NativeWindow::uncover() {
 }
 
 void Win32NativeWindow::setPosition(int32_t x, int32_t y) {
-    if (!covering_) {
+    if (!is_covering_) {
         SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
 void Win32NativeWindow::setSize(uint32_t width, uint32_t height) {
-    if (covering_) {
+    if (is_covering_) {
         return;
     }
     const SIZE frame = frameSize(width, height);
@@ -487,7 +493,7 @@ void Win32NativeWindow::setSize(uint32_t width, uint32_t height) {
 void Win32NativeWindow::setLimits(const WindowLimits& limits) {
     limits_ = limits;
     RECT frame{};
-    if (!covering_ && GetWindowRect(hwnd_, &frame) != 0) {
+    if (!is_covering_ && GetWindowRect(hwnd_, &frame) != 0) {
         // Re-applying the size makes Windows ask for the limits and clamp to them.
         SetWindowPos(hwnd_,
                      nullptr,
@@ -501,12 +507,12 @@ void Win32NativeWindow::setLimits(const WindowLimits& limits) {
 
 void Win32NativeWindow::setResizable(bool enabled) {
     constexpr DWORD kResizeBits = WS_THICKFRAME | WS_MAXIMIZEBOX;
-    const DWORD current = covering_ ? saved_style_ : style();
+    const DWORD current = is_covering_ ? saved_style_ : style();
     if ((current & WS_POPUP) != 0U) {
         return;  // undecorated windows have no frame to drag
     }
     const DWORD wanted = enabled ? (current | kResizeBits) : (current & ~kResizeBits);
-    if (covering_) {
+    if (is_covering_) {
         saved_style_ = wanted;
         return;
     }

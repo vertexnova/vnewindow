@@ -168,6 +168,7 @@ set(XWIN_PRIVATE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_window.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/wayland/wayland_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_map_key.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_text.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_window.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/null/null_window.h
@@ -179,6 +180,7 @@ set(XWIN_PRIVATE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_window.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/wasm/wasm_platform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_map_key.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_system_function.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_window.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/win32_platform.h
 )
@@ -218,6 +220,7 @@ if(_vx_x11)
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_window.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_platform.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_map_key.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/x11/x11_text.cpp
     )
 endif()
 

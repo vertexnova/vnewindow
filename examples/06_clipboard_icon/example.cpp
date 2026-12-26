@@ -12,16 +12,15 @@
 /**
  * 06_clipboard_icon - Copy and paste text, and change the window icon.
  *
- * Controls: C - copy a line of text, V - paste (log what the clipboard holds), I - next icon,
+ * Controls: C - copy a line of text, V - paste (show what the clipboard holds), I - next icon,
  * ESC - quit. Copy here and paste in another application, and the other way round.
  *
- * The first icon is the VertexNova medallion. GNOME does not show icons that windows set: its dock
- * takes them from an installed .desktop file, which install_desktop_entry.sh writes.
+ * The icon is a colored disc in the title bar, taskbar or Alt-Tab list. GNOME ignores icons that
+ * windows set and takes them from an installed .desktop file: see install_desktop_entry.sh.
  */
 
 #include "common/describe.h"
 #include "common/example_base.h"
-#include "logo.h"
 
 #include "vertexnova/xwin/window_manager.h"
 
@@ -29,39 +28,52 @@
 #include <vertexnova/logging/logging.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 constexpr uint32_t kIconSize = 64U;
 
-/** A disc in one of a few colors on a transparent background, as RGBA8 rows. */
-std::vector<uint8_t> makeDisc(std::size_t number, uint32_t side) {
-    constexpr std::array<std::array<uint8_t, 3>, 2> kColors = {{{64, 178, 90}, {64, 128, 230}}};
-    const auto& color = kColors[number % kColors.size()];
+struct IconColor {
+    const char* name;
+    uint8_t red, green, blue;
+};
 
-    std::vector<uint8_t> pixels(static_cast<std::size_t>(side) * side * 4U, 0);
-    const int center = static_cast<int>(side) / 2;
-    for (int y = 0; y < static_cast<int>(side); ++y) {
-        for (int x = 0; x < static_cast<int>(side); ++x) {
-            if ((x - center) * (x - center) + (y - center) * (y - center) > (center - 2) * (center - 2)) {
-                continue;
-            }
-            const std::size_t at = (static_cast<std::size_t>(y) * side + static_cast<std::size_t>(x)) * 4U;
-            pixels[at] = color[0];
-            pixels[at + 1U] = color[1];
-            pixels[at + 2U] = color[2];
-            pixels[at + 3U] = 255;
+constexpr std::array<IconColor, 3> kIconColors = {{
+    {"orange", 249, 115, 22},
+    {"green", 64, 178, 90},
+    {"blue", 64, 128, 230},
+}};
+
+/** A disc on a transparent background, as setWindowIcon() wants it: RGBA8 rows, top row first. */
+std::vector<uint8_t> makeDisc(const IconColor& color) {
+    constexpr int kCenter = static_cast<int>(kIconSize) / 2;
+    constexpr int kRadius = kCenter - 2;
+    std::vector<uint8_t> pixels;
+    pixels.reserve(static_cast<std::size_t>(kIconSize) * kIconSize * 4U);
+    for (int y = -kCenter; y < kCenter; ++y) {
+        for (int x = -kCenter; x < kCenter; ++x) {
+            const bool is_inside = x * x + y * y <= kRadius * kRadius;
+            const uint8_t alpha = is_inside ? 255U : 0U;
+            pixels.insert(pixels.end(), {color.red, color.green, color.blue, alpha});
         }
     }
     return pixels;
 }
 
-/** Number 0 is the medallion, the others are discs. */
-std::vector<uint8_t> makeImage(std::size_t number, uint32_t side) {
-    return number == 0U ? vne::xwin::examples::makeLogo(side) : makeDisc(number - 1U, side);
+/** GNOME Shell accepts window icons and never shows them. */
+bool desktopIgnoresIcons() {
+#if defined(__linux__)
+    const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+    return desktop != nullptr && std::string_view(desktop).find("GNOME") != std::string_view::npos;
+#else
+    return false;
+#endif
 }
 
 }  // namespace
@@ -76,7 +88,10 @@ class ClipboardIconExample final : public vne::xwin::examples::ExampleBase {
         window_ = &window;
         mgr_ = &mgr;
         VNE_LOG_INFO << "capabilities " << vne::xwin::examples::describe(mgr.getCapabilities());
-        nextIcon();
+        if (desktopIgnoresIcons()) {
+            VNE_LOG_INFO << "GNOME takes icons from .desktop files; install_desktop_entry.sh writes one";
+        }
+        window.setWindowIcon(makeDisc(kIconColors[icon_++]), kIconSize, kIconSize);
         VNE_LOG_INFO << "Controls: C=copy  V=paste  I=next icon  ESC=quit";
         return true;
     }
@@ -98,7 +113,7 @@ class ClipboardIconExample final : public vne::xwin::examples::ExampleBase {
             window_->setTitle("Clipboard: " + text);
             VNE_LOG_INFO << "clipboard holds \"" << text << "\"" << (has_clipboard ? "" : "   (no clipboard here)");
         } else if (key == KeyCode::eI) {
-            nextIcon();
+            setNextIcon();
         }
     }
 
@@ -108,11 +123,19 @@ class ClipboardIconExample final : public vne::xwin::examples::ExampleBase {
     }
 
    private:
-    void nextIcon() {
-        const std::size_t number = icon_ % 3U;
-        window_->setWindowIcon(makeImage(number, kIconSize), kIconSize, kIconSize);
-        VNE_LOG_INFO << "icon " << number + 1U << (mgr_->getCapabilities().icon ? "" : "   (no window icons here)");
+    void setNextIcon() {
+        const IconColor& color = kIconColors[icon_ % kIconColors.size()];
         ++icon_;
+        window_->setWindowIcon(makeDisc(color), kIconSize, kIconSize);
+
+        std::string result = std::string("Icon: ") + color.name;
+        if (!mgr_->getCapabilities().icon) {
+            result += " (this window system has no window icons)";
+        } else if (desktopIgnoresIcons()) {
+            result += " (GNOME does not show window icons)";
+        }
+        window_->setTitle(result);
+        VNE_LOG_INFO << result;
     }
 
     vne::xwin::Window* window_ = nullptr;

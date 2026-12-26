@@ -51,7 +51,7 @@ class WindowControls {
     vne::xwin::WindowCapabilities capabilities_;
     float hidden_seconds_ = 0.0F;
     std::uint32_t title_count_ = 0U;
-    bool limits_on_ = false;
+    bool has_limits_ = false;
 };
 
 }  // namespace vne::xwin::examples

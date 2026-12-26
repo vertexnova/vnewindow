@@ -46,6 +46,8 @@ struct EglDisplay {
     EglDisplay() = default;
     EglDisplay(const EglDisplay&) = delete;
     EglDisplay& operator=(const EglDisplay&) = delete;
+    EglDisplay(EglDisplay&&) = delete;
+    EglDisplay& operator=(EglDisplay&&) = delete;
     ~EglDisplay() {
         if (handle != EGL_NO_DISPLAY) {
             eglMakeCurrent(handle, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -134,6 +136,8 @@ class WaylandFramePacer {
     }
     WaylandFramePacer(const WaylandFramePacer&) = delete;
     WaylandFramePacer& operator=(const WaylandFramePacer&) = delete;
+    WaylandFramePacer(WaylandFramePacer&&) = delete;
+    WaylandFramePacer& operator=(WaylandFramePacer&&) = delete;
 
     ~WaylandFramePacer() {
         if (callback_ != nullptr) {
@@ -205,12 +209,14 @@ struct GlContext::Impl {
     wl_egl_window* wayland_window = nullptr;
     vne::xwin::WindowSize wayland_size;
     std::unique_ptr<WaylandFramePacer> pacer;
-    bool vsync = true;
+    bool is_vsync_on = true;
 #endif
 
     Impl() = default;
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
 
     ~Impl() {
 #if defined(VNE_EXAMPLE_HAS_WAYLAND_EGL)
@@ -350,15 +356,15 @@ std::unique_ptr<GlContext> GlContext::create(std::shared_ptr<vne::xwin::Window> 
     impl->window = std::move(window);
 
     const vne::xwin::NativeWindowHandle handle = impl->window->getNativeHandle();
-    bool created = false;
+    bool is_created = false;
     if (handle.api == vne::xwin::WindowAPI::eX11Window) {
-        created = impl->createX11Surface(handle);
+        is_created = impl->createX11Surface(handle);
     } else if (handle.api == vne::xwin::WindowAPI::eWaylandWindow) {
-        created = impl->createWaylandSurface(handle);
+        is_created = impl->createWaylandSurface(handle);
     } else {
         VNE_LOG_ERROR << "[EGL] unsupported window system";
     }
-    if (!created) {
+    if (!is_created) {
         return nullptr;
     }
 
@@ -394,7 +400,7 @@ bool GlContext::makeCurrent() {
 
 void GlContext::swapBuffers() {
 #if defined(VNE_EXAMPLE_HAS_WAYLAND_EGL)
-    if (impl_->pacer && impl_->vsync) {
+    if (impl_->pacer && impl_->is_vsync_on) {
         impl_->pacer->pace();
     }
 #endif
@@ -405,7 +411,7 @@ bool GlContext::setVSync(bool enabled) {
     int interval = enabled ? 1 : 0;
 #if defined(VNE_EXAMPLE_HAS_WAYLAND_EGL)
     if (impl_->pacer) {
-        impl_->vsync = enabled;
+        impl_->is_vsync_on = enabled;
         interval = 0;
     }
 #endif

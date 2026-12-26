@@ -116,7 +116,7 @@ bool ExampleRunner::initialize() {
     }
 
     const ExampleConfig cfg = example_->configure();
-    cap_frame_rate_ = cfg.cap_frame_rate;
+    should_cap_frame_rate_ = cfg.cap_frame_rate;
 
     WindowDescriptor desc(cfg.title, cfg.width, cfg.height);
     desc.enable_events = cfg.enable_events;
@@ -161,7 +161,7 @@ bool ExampleRunner::initialize() {
         painter_ = std::make_unique<WindowPainter>(window_);
     }
 
-    example_started_ = true;
+    is_example_started_ = true;
     if (!example_->onInit(*window_, *manager_)) {
         VNE_LOG_ERROR << "[ExampleRunner] the example failed to start.";
         shutdown();
@@ -213,8 +213,8 @@ void ExampleRunner::shutdown() {
     is_running_ = false;
 
     // Before the windows go away, so that renderers can release their surfaces.
-    if (example_started_) {
-        example_started_ = false;
+    if (is_example_started_) {
+        is_example_started_ = false;
         example_->onShutdown();
     }
 
@@ -241,7 +241,7 @@ int ExampleRunner::run() {
 
     Clock::time_point next_frame = Clock::now();
     while (tick()) {
-        if (cap_frame_rate_) {
+        if (should_cap_frame_rate_) {
             next_frame = std::max(next_frame + kFrameInterval, Clock::now());
             std::this_thread::sleep_until(next_frame);
         }

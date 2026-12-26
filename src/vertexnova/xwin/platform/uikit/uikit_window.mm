@@ -24,6 +24,12 @@ namespace {
 // Points-to-scroll-lines factor for continuous (trackpad) scrolling.
 constexpr double kContinuousScrollToLines = 0.1;
 
+#if defined(VNE_PLATFORM_VISIONOS)
+// visionOS has no screen to take a size from; the scene replaces this one.
+constexpr CGFloat kDefaultWidth = 1280.0;
+constexpr CGFloat kDefaultHeight = 720.0;
+#endif
+
 double discreteScrollUnit(const CGFloat v) {
     if (v == 0.0) {
         return 0.0;
@@ -101,7 +107,7 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
 @interface VneXWinUIView : UIView <UIGestureRecognizerDelegate> {
     // Active indirect-pointer (mouse) button, so the matching release is emitted on lift.
     vne::events::MouseButton pointer_button_;
-    BOOL pointer_down_;
+    BOOL is_pointer_down_;
     UIPanGestureRecognizer* discrete_scroll_recognizer_;
     UIPanGestureRecognizer* continuous_scroll_recognizer_;
     id app_active_observer_;
@@ -138,7 +144,7 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     self = [super initWithFrame:frame];
     if (self) {
         pointer_button_ = vne::events::MouseButton::eLeft;
-        pointer_down_ = NO;
+        is_pointer_down_ = NO;
         discrete_scroll_recognizer_ = nil;
         continuous_scroll_recognizer_ = nil;
         app_active_observer_ = nil;
@@ -330,7 +336,7 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
     switch (phase) {
         case vne::xwin::TouchPhase::eDown:
             pointer_button_ = button;
-            pointer_down_ = YES;
+            is_pointer_down_ = YES;
             controller.dispatchMouseMove(x, y, modifiers);
             controller.dispatchMouseButton(button, true, x, y, modifiers);
             break;
@@ -339,9 +345,9 @@ UIWindowScene* vneXWinFindWindowScene(UIWindow* window, void* platform_data) {
             break;
         case vne::xwin::TouchPhase::eUp:
             controller.dispatchMouseMove(x, y, modifiers);
-            if (pointer_down_) {
+            if (is_pointer_down_) {
                 controller.dispatchMouseButton(pointer_button_, false, x, y, modifiers);
-                pointer_down_ = NO;
+                is_pointer_down_ = NO;
             }
             break;
     }
@@ -494,7 +500,7 @@ bool UIKitNativeWindow::create(const WindowDescriptor& descriptor, std::string& 
       }
       if (window == nil) {
 #if defined(VNE_PLATFORM_VISIONOS)
-          window = [[VneXWinUIWindow alloc] initWithFrame:CGRectMake(0, 0, 1280, 720)];
+          window = [[VneXWinUIWindow alloc] initWithFrame:CGRectMake(0, 0, kDefaultWidth, kDefaultHeight)];
 #else
           window = [[VneXWinUIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
 #endif

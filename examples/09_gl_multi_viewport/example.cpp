@@ -73,7 +73,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
         if (!view_) {
             return false;
         }
-        view_->setVSync(vsync_);
+        view_->setVSync(is_vsync_on_);
         VNE_LOG_INFO << "Controls: 1-4=one view  0=all  V=vsync  drag, scroll  ESC=quit";
         return true;
     }
@@ -84,7 +84,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             return true;
         }
-        if (!dragging_) {
+        if (!is_dragging_) {
             spin_ += dt * kSpinRadiansPerSecond;
         }
 
@@ -105,7 +105,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
             pane.frame.clear_blue = kViews[i].blue;
             if (hovered == static_cast<int>(i)) {
                 pane.frame.border_pixels = line;
-                const auto pixel = toPixels(pointer_x_, pointer_y_);
+                const auto pixel = vne::xwin::examples::toFramebuffer(*window, pointer_x_, pointer_y_);
                 pane.frame.marker = {pixel.x - static_cast<float>(pane.area.x),
                                      pixel.y - static_cast<float>(pane.area.y)};
             }
@@ -127,9 +127,9 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
                 } else if (key == KeyCode::e0) {
                     solo_ = -1;
                 } else if (key == KeyCode::eV && view_) {
-                    vsync_ = !vsync_;
-                    view_->setVSync(vsync_);
-                    VNE_LOG_INFO << "-> vsync " << (vsync_ ? "on" : "off");
+                    is_vsync_on_ = !is_vsync_on_;
+                    view_->setVSync(is_vsync_on_);
+                    VNE_LOG_INFO << "-> vsync " << (is_vsync_on_ ? "on" : "off");
                 }
                 break;
             }
@@ -137,7 +137,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
             case EventType::eMouseButtonReleased: {
                 const auto& button = static_cast<const vne::events::MouseButtonEvent&>(event);
                 if (button.button() == vne::events::MouseButton::eLeft) {
-                    dragging_ = event.type() == EventType::eMouseButtonPressed && viewUnderPointer() == 0;
+                    is_dragging_ = event.type() == EventType::eMouseButtonPressed && viewUnderPointer() == 0;
                 }
                 break;
             }
@@ -145,7 +145,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
                 const auto& moved = static_cast<const vne::events::MouseMovedEvent&>(event);
                 const auto x = static_cast<float>(moved.x());
                 const auto y = static_cast<float>(moved.y());
-                if (dragging_) {
+                if (is_dragging_) {
                     turn_yaw_ += (x - pointer_x_) * kDragRadiansPerUnit;
                     turn_pitch_ = std::clamp(turn_pitch_ + (y - pointer_y_) * kDragRadiansPerUnit, -1.5F, 1.0F);
                 }
@@ -189,17 +189,6 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
                 height > kGap ? height - kGap : 0U};
     }
 
-    /** The pointer is in window units; views are laid out in framebuffer pixels. */
-    [[nodiscard]] vne::xwin::examples::CubeFrame::Point toPixels(float x, float y) const {
-        const auto size = view_->window()->getSize();
-        const auto pixels = view_->window()->getFramebufferSize();
-        if (size.width == 0U || size.height == 0U) {
-            return {x, y};
-        }
-        return {x * static_cast<float>(pixels.width) / static_cast<float>(size.width),
-                y * static_cast<float>(pixels.height) / static_cast<float>(size.height)};
-    }
-
     [[nodiscard]] int viewUnderPointer() const {
         if (!has_pointer_ || !view_) {
             return -1;
@@ -207,7 +196,7 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
         if (solo_ >= 0) {
             return solo_;
         }
-        const auto pixel = toPixels(pointer_x_, pointer_y_);
+        const auto pixel = vne::xwin::examples::toFramebuffer(*view_->window(), pointer_x_, pointer_y_);
         const auto size = view_->window()->getFramebufferSize();
         const int column = pixel.x < static_cast<float>(size.width) / 2.0F ? 0 : 1;
         const int row = pixel.y < static_cast<float>(size.height) / 2.0F ? 0 : 1;
@@ -224,8 +213,8 @@ class GlMultiViewportExample final : public vne::xwin::examples::ExampleBase {
     float pointer_y_ = 0.0F;
     int solo_ = -1;  ///< The only view shown, or -1 for all
     bool has_pointer_ = false;
-    bool dragging_ = false;
-    bool vsync_ = true;
+    bool is_dragging_ = false;
+    bool is_vsync_on_ = true;
 };
 
 std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {

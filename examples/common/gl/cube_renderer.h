@@ -62,6 +62,8 @@ class CubeRenderer {
     ~CubeRenderer();
     CubeRenderer(const CubeRenderer&) = delete;
     CubeRenderer& operator=(const CubeRenderer&) = delete;
+    CubeRenderer(CubeRenderer&&) = delete;
+    CubeRenderer& operator=(CubeRenderer&&) = delete;
 
     void draw(vne::xwin::WindowSize framebuffer, const CubeFrame& frame);
 

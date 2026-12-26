@@ -18,9 +18,9 @@
 #include <vertexnova/events/events.h>
 
 #include <algorithm>
-#include <cstring>
 #include <exception>
 #include <limits>
+#include <utility>
 
 namespace vne::xwin {
 namespace {
@@ -48,23 +48,23 @@ WindowDescriptor normalized(WindowDescriptor descriptor) {
 
 }  // namespace
 
-WindowController::WindowController(WindowRegistry& manager,
+WindowController::WindowController(WindowRegistry& registry,
                                    WindowAPI api,
                                    const WindowCapabilities& capabilities,
                                    const WindowDescriptor& descriptor)
-    : manager_(&manager)
+    : registry_(&registry)
     , id_(nextWindowId())
     , api_(api)
     , capabilities_(capabilities)
     , descriptor_(normalized(descriptor))
+    , size_(pack(descriptor_.size))
+    , framebuffer_size_(pack(descriptor_.size))
+    , title_(descriptor_.title)
+    , is_visible_(descriptor_.visible || !capabilities_.hide)
+    , is_resizable_(capabilities_.resizable)
+    , is_transparent_(descriptor_.transparent && capabilities_.transparency)
     , events_(id_, descriptor_) {
     handle_.api = api_;
-    title_ = descriptor_.title;
-    visible_ = descriptor_.visible || !capabilities_.hide;
-    resizable_ = capabilities_.resizable;
-    transparent_ = descriptor_.transparent && capabilities_.transparency;
-    size_.store(pack(descriptor_.size));
-    framebuffer_size_.store(pack(descriptor_.size));
 }
 
 WindowController::~WindowController() {
@@ -77,12 +77,12 @@ WindowController::~WindowController() {
 
 bool WindowController::create(std::unique_ptr<INativeWindow> native, std::string& error) {
     native_ = std::move(native);
-    creating_ = true;
-    open_.store(true, std::memory_order_release);
+    is_creating_ = true;
+    is_open_.store(true, std::memory_order_release);
     if (!native_ || !native_->create(descriptor_, error)) {
-        open_.store(false, std::memory_order_release);
-        destroyed_ = true;
-        creating_ = false;
+        is_open_.store(false, std::memory_order_release);
+        is_destroyed_ = true;
+        is_creating_ = false;
         return false;
     }
     {
@@ -99,10 +99,10 @@ bool WindowController::create(std::unique_ptr<INativeWindow> native, std::string
     setAlwaysOnTop(descriptor_.always_on_top);
     setCursor(descriptor_.cursor);
     setWindowMode(descriptor_.mode, descriptor_.monitor);
-    if (visible_ && native_) {
+    if (is_visible_ && native_) {
         native_->show();
     }
-    creating_ = false;
+    is_creating_ = false;
 
     if (descriptor_.enable_input) {
         const WindowSize current = size();
@@ -112,8 +112,8 @@ bool WindowController::create(std::unique_ptr<INativeWindow> native, std::string
 }
 
 void WindowController::close() {
-    if (destroyed_ || !native_) {
-        open_.store(false, std::memory_order_release);
+    if (is_destroyed_ || !native_) {
+        is_open_.store(false, std::memory_order_release);
         return;
     }
     releaseHeldInput();
@@ -126,13 +126,13 @@ void WindowController::close() {
 void WindowController::detach() {
     close();
     native_.reset();
-    manager_ = nullptr;
+    registry_ = nullptr;
 }
 
 void WindowController::markDestroyed() {
-    open_.store(false, std::memory_order_release);
-    destroyed_ = true;
-    visible_ = false;
+    is_open_.store(false, std::memory_order_release);
+    is_destroyed_ = true;
+    is_visible_ = false;
     const std::lock_guard<std::mutex> lock(handle_mutex_);
     handle_ = NativeWindowHandle{};
     handle_.api = api_;
@@ -148,10 +148,10 @@ NativeWindowHandle WindowController::nativeHandle() const noexcept {
 // -------------------------------------------------------------------------------------------------
 
 bool WindowController::canExecute(const char* command) const {
-    if (manager_ != nullptr) {
-        manager_->checkThread(command);
+    if (registry_ != nullptr) {
+        registry_->checkThread(command);
     }
-    return native_ != nullptr && !destroyed_ && isOpen();
+    return native_ != nullptr && !is_destroyed_ && isOpen();
 }
 
 void WindowController::resize(uint32_t width, uint32_t height) {
@@ -202,7 +202,7 @@ void WindowController::restore() {
     if (!canExecute("Window::restore")) {
         return;
     }
-    if (minimized_) {
+    if (is_minimized_) {
         native_->restore();
     } else {
         setWindowMode(WindowMode::eWindowed, kCurrentMonitor);
@@ -210,15 +210,15 @@ void WindowController::restore() {
 }
 
 void WindowController::show() {
-    if (canExecute("Window::show") && capabilities_.hide && !visible_) {
-        visible_ = true;
+    if (canExecute("Window::show") && capabilities_.hide && !is_visible_) {
+        is_visible_ = true;
         native_->show();
     }
 }
 
 void WindowController::hide() {
-    if (canExecute("Window::hide") && capabilities_.hide && visible_) {
-        visible_ = false;
+    if (canExecute("Window::hide") && capabilities_.hide && is_visible_) {
+        is_visible_ = false;
         native_->hide();
     }
 }
@@ -231,15 +231,15 @@ void WindowController::setTitle(const std::string& title) {
 }
 
 void WindowController::setResizable(bool enabled) {
-    if (canExecute("Window::setResizable") && capabilities_.resizable && enabled != resizable_) {
-        resizable_ = enabled;
+    if (canExecute("Window::setResizable") && capabilities_.resizable && enabled != is_resizable_) {
+        is_resizable_ = enabled;
         native_->setResizable(enabled);
     }
 }
 
 void WindowController::setAlwaysOnTop(bool enabled) {
-    if (canExecute("Window::setAlwaysOnTop") && capabilities_.always_on_top && enabled != always_on_top_) {
-        always_on_top_ = enabled;
+    if (canExecute("Window::setAlwaysOnTop") && capabilities_.always_on_top && enabled != is_always_on_top_) {
+        is_always_on_top_ = enabled;
         native_->setAlwaysOnTop(enabled);
     }
 }
@@ -282,7 +282,7 @@ void WindowController::notifyResize(WindowSize size, WindowSize framebuffer_size
     const bool framebuffer_changed =
         framebuffer_size_.exchange(pack(framebuffer_size), std::memory_order_acq_rel) != pack(framebuffer_size);
     // A scale change alone resizes the framebuffer; renderers need the event for that too.
-    if ((size_changed || framebuffer_changed) && !creating_) {
+    if ((size_changed || framebuffer_changed) && !is_creating_) {
         events_.windowResize(size.width, size.height);
     }
 }
@@ -292,7 +292,7 @@ void WindowController::notifyMove(WindowPosition position) {
         return;
     }
     position_ = position;
-    if (!creating_) {
+    if (!is_creating_) {
         events_.windowMove(position.x, position.y);
     }
 }
@@ -302,18 +302,18 @@ void WindowController::notifyScale(float scale) {
         return;
     }
     scale_.store(scale, std::memory_order_release);
-    if (!creating_) {
+    if (!is_creating_) {
         events_.windowDpiChanged(scale);
     }
 }
 
 void WindowController::notifyFocus(bool focused) {
-    if (focused == focused_ || (focused && !isOpen())) {
+    if (focused == is_focused_ || (focused && !isOpen())) {
         return;
     }
-    focused_ = focused;
-    if (manager_ != nullptr) {
-        manager_->onWindowFocusChanged(*this, focused);
+    is_focused_ = focused;
+    if (registry_ != nullptr) {
+        registry_->onWindowFocusChanged(*this, focused);
     }
     if (!focused) {
         // The releases of keys held right now go to whoever has focus next.
@@ -323,10 +323,10 @@ void WindowController::notifyFocus(bool focused) {
 }
 
 void WindowController::notifyMinimized(bool minimized) {
-    if (!isOpen() || minimized == minimized_) {
+    if (!isOpen() || minimized == is_minimized_) {
         return;
     }
-    minimized_ = minimized;
+    is_minimized_ = minimized;
     if (minimized) {
         events_.windowMinimize();
     } else {
@@ -341,11 +341,11 @@ void WindowController::notifyMode(WindowMode mode) {
 }
 
 void WindowController::notifySafeArea(float top, float left, float bottom, float right) {
-    const float insets[4] = {top, left, bottom, right};
-    if (!isOpen() || std::memcmp(insets, safe_area_, sizeof(insets)) == 0) {
+    const std::array<float, 4> insets{top, left, bottom, right};
+    if (!isOpen() || insets == safe_area_) {
         return;
     }
-    std::memcpy(safe_area_, insets, sizeof(insets));
+    safe_area_ = insets;
     events_.windowSafeAreaChanged(top, left, bottom, right);
 }
 
@@ -355,16 +355,16 @@ void WindowController::requestClose() {
     }
     releaseHeldInput();
     restoreCursor();
-    open_.store(false, std::memory_order_release);
+    is_open_.store(false, std::memory_order_release);
     events_.windowClose();
-    if (native_ && !destroyed_ && capabilities_.hide) {
-        visible_ = false;
+    if (native_ && !is_destroyed_ && capabilities_.hide) {
+        is_visible_ = false;
         native_->hide();
     }
 }
 
 void WindowController::notifyDestroyed() {
-    if (destroyed_) {
+    if (is_destroyed_) {
         return;
     }
     releaseHeldInput();
@@ -380,8 +380,8 @@ void WindowController::notifyDestroyed() {
 }
 
 void WindowController::liveResizeTick() {
-    if (isOpen() && !creating_ && manager_ != nullptr && descriptor_.on_live_resize) {
-        manager_->invokeCallback(descriptor_.on_live_resize);
+    if (isOpen() && !is_creating_ && registry_ != nullptr && descriptor_.on_live_resize) {
+        registry_->invokeCallback(descriptor_.on_live_resize);
     }
 }
 

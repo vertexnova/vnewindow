@@ -17,7 +17,7 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
+#include <cstdint>
 
 #include <wayland-client.h>
 
@@ -61,19 +61,19 @@ struct WaylandWindowListeners {
         window.pending_size_ = width > 0 && height > 0
                                    ? WindowSize{static_cast<uint32_t>(width), static_cast<uint32_t>(height)}
                                    : WindowSize{};
-        window.pending_fullscreen_ = false;
-        window.pending_maximized_ = false;
-        window.pending_suspended_ = false;
+        window.is_pending_fullscreen_ = false;
+        window.is_pending_maximized_ = false;
+        window.is_pending_suspended_ = false;
         const auto* first = static_cast<const uint32_t*>(states->data);
         for (std::size_t i = 0; i < states->size / sizeof(uint32_t); ++i) {
             if (first[i] == XDG_TOPLEVEL_STATE_FULLSCREEN) {
-                window.pending_fullscreen_ = true;
+                window.is_pending_fullscreen_ = true;
             } else if (first[i] == XDG_TOPLEVEL_STATE_MAXIMIZED) {
-                window.pending_maximized_ = true;
+                window.is_pending_maximized_ = true;
             }
 #if defined(XDG_TOPLEVEL_STATE_SUSPENDED_SINCE_VERSION)
             else if (first[i] == XDG_TOPLEVEL_STATE_SUSPENDED) {
-                window.pending_suspended_ = true;
+                window.is_pending_suspended_ = true;
             }
 #endif
         }
@@ -87,45 +87,47 @@ struct WaylandWindowListeners {
 #endif
 
     /* Value-init then assign: avoids -Wmissing-field-initializers when protocols add members. */
-    static inline const wl_surface_listener kSurface = [] {
-        wl_surface_listener l{};
-        l.enter = surfaceEnter;
-        l.leave = surfaceLeave;
-        return l;
+    static inline const wl_surface_listener s_surface_listener = [] {
+        wl_surface_listener listener{};
+        listener.enter = surfaceEnter;
+        listener.leave = surfaceLeave;
+        return listener;
     }();
-    static inline const xdg_surface_listener kXdgSurface = [] {
-        xdg_surface_listener l{};
-        l.configure = configure;
-        return l;
+    static inline const xdg_surface_listener s_xdg_surface_listener = [] {
+        xdg_surface_listener listener{};
+        listener.configure = configure;
+        return listener;
     }();
-    static inline const xdg_toplevel_listener kToplevel = [] {
-        xdg_toplevel_listener l{};
-        l.configure = toplevelConfigure;
-        l.close = toplevelClose;
+    static inline const xdg_toplevel_listener s_toplevel_listener = [] {
+        xdg_toplevel_listener listener{};
+        listener.configure = toplevelConfigure;
+        listener.close = toplevelClose;
 #if defined(XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION)
-        l.configure_bounds = configureBounds;
+        listener.configure_bounds = configureBounds;
 #endif
 #if defined(XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION)
-        l.wm_capabilities = wmCapabilities;
+        listener.wm_capabilities = wmCapabilities;
 #endif
-        return l;
+        return listener;
     }();
 };
 
 void WaylandNativeWindow::applyConfigure(uint32_t serial) {
     xdg_surface_ack_configure(xdg_surface_, serial);
-    configured_ = true;
+    is_configured_ = true;
 
     // Act on changes only: an unrelated configure must not undo a request still on its way.
-    if (pending_fullscreen_ != observed_fullscreen_ || pending_maximized_ != observed_maximized_) {
-        observed_fullscreen_ = fullscreen_ = pending_fullscreen_;
-        observed_maximized_ = maximized_ = pending_maximized_;
-        controller_.notifyMode(fullscreen_ ? cover_mode_ : maximized_ ? WindowMode::eMaximized : WindowMode::eWindowed);
+    if (is_pending_fullscreen_ != is_observed_fullscreen_ || is_pending_maximized_ != is_observed_maximized_) {
+        is_observed_fullscreen_ = is_fullscreen_ = is_pending_fullscreen_;
+        is_observed_maximized_ = is_maximized_ = is_pending_maximized_;
+        controller_.notifyMode(is_fullscreen_  ? cover_mode_
+                               : is_maximized_ ? WindowMode::eMaximized
+                                               : WindowMode::eWindowed);
         updateSizeLimits();
     }
-    controller_.notifyMinimized(pending_suspended_);
+    controller_.notifyMinimized(is_pending_suspended_);
 
-    const bool dictated = pending_fullscreen_ || pending_maximized_;
+    const bool dictated = is_pending_fullscreen_ || is_pending_maximized_;
     if (pending_size_.width > 0U) {
         if (!dictated) {
             floating_size_ = pending_size_;
@@ -180,7 +182,7 @@ bool WaylandNativeWindow::create(const WindowDescriptor& descriptor, std::string
         error = "wl_compositor_create_surface failed.";
         return false;
     }
-    wl_surface_add_listener(surface_, &WaylandWindowListeners::kSurface, this);
+    wl_surface_add_listener(surface_, &WaylandWindowListeners::s_surface_listener, this);
     xdg_surface_ = xdg_wm_base_get_xdg_surface(platform_.wmBase(), surface_);
     toplevel_ = xdg_surface_ != nullptr ? xdg_surface_get_toplevel(xdg_surface_) : nullptr;
     if (!toplevel_) {
@@ -188,13 +190,13 @@ bool WaylandNativeWindow::create(const WindowDescriptor& descriptor, std::string
         destroy();
         return false;
     }
-    xdg_surface_add_listener(xdg_surface_, &WaylandWindowListeners::kXdgSurface, this);
-    xdg_toplevel_add_listener(toplevel_, &WaylandWindowListeners::kToplevel, this);
+    xdg_surface_add_listener(xdg_surface_, &WaylandWindowListeners::s_xdg_surface_listener, this);
+    xdg_toplevel_add_listener(toplevel_, &WaylandWindowListeners::s_toplevel_listener, this);
     // Who the window belongs to; docks match it against an installed .desktop file for the icon.
     xdg_toplevel_set_app_id(toplevel_, program_invocation_short_name);
     platform_.addWindow(surface_, this);
 
-    transparent_ = descriptor.transparent;
+    is_transparent_ = descriptor.transparent;
     setTitle(descriptor.title);
     size_ = {std::max(descriptor.size.width, 1U), std::max(descriptor.size.height, 1U)};
     floating_size_ = size_;
@@ -225,20 +227,20 @@ void WaylandNativeWindow::destroy() {
     wl_surface_destroy(surface_);
     surface_ = nullptr;
     outputs_.clear();
-    shown_ = false;
-    configured_ = false;
+    is_shown_ = false;
+    is_configured_ = false;
     flush();
 }
 
 void WaylandNativeWindow::show() {
-    if (!surface_ || shown_) {
+    if (!surface_ || is_shown_) {
         return;
     }
-    shown_ = true;
+    is_shown_ = true;
     // A commit without a buffer asks for the first configure. A renderer may only attach buffers
     // after that, so wait for it here.
     wl_surface_commit(surface_);
-    for (int i = 0; i < kConfigureAttempts && !configured_; ++i) {
+    for (int i = 0; i < kConfigureAttempts && !is_configured_; ++i) {
         if (wl_display_roundtrip(platform_.display()) < 0) {
             return;
         }
@@ -266,17 +268,17 @@ void WaylandNativeWindow::setMode(WindowMode mode, uint32_t monitor) {
     }
     if (mode == WindowMode::eFullscreen || mode == WindowMode::eBorderless) {
         cover_mode_ = mode;
-        fullscreen_ = true;
+        is_fullscreen_ = true;
         updateSizeLimits();  // a fixed-size window could not grow otherwise
         xdg_toplevel_set_fullscreen(toplevel_, platform_.output(monitor));
     } else {
-        if (fullscreen_) {
-            fullscreen_ = false;
+        if (is_fullscreen_) {
+            is_fullscreen_ = false;
             xdg_toplevel_unset_fullscreen(toplevel_);
         }
         const bool maximize = mode == WindowMode::eMaximized;
-        if (maximize != maximized_) {
-            maximized_ = maximize;
+        if (maximize != is_maximized_) {
+            is_maximized_ = maximize;
             updateSizeLimits();
             if (maximize) {
                 xdg_toplevel_set_maximized(toplevel_);
@@ -299,7 +301,7 @@ void WaylandNativeWindow::setSize(uint32_t width, uint32_t height) {
         return;
     }
     floating_size_ = {width, height};
-    if (!fullscreen_ && !maximized_) {
+    if (!is_fullscreen_ && !is_maximized_) {
         applySize(floating_size_);
         updateSizeLimits();
         flush();
@@ -322,7 +324,7 @@ void WaylandNativeWindow::updateSizeLimits() {
     }
     WindowSize min_size{};  // zero means no limit
     WindowSize max_size{};
-    if (!fullscreen_ && !maximized_) {
+    if (!is_fullscreen_ && !is_maximized_) {
         if (!controller_.isResizable()) {
             min_size = max_size = size_;
         } else {
@@ -343,7 +345,7 @@ void WaylandNativeWindow::updateSizeLimits() {
 }
 
 void WaylandNativeWindow::updateOpaqueRegion() {
-    if (!surface_ || transparent_) {
+    if (!surface_ || is_transparent_) {
         return;
     }
     // Tells the compositor that nothing behind the window shows through.

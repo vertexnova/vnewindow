@@ -57,7 +57,7 @@ class WasmPlatform final : public INativePlatform {
     static EM_BOOL visibilityCallback(int event_type, const EmscriptenVisibilityChangeEvent* event, void* user_data);
     static EM_BOOL resizeCallback(int event_type, const EmscriptenUiEvent* event, void* user_data);
 
-    bool connected_ = false;
+    bool is_connected_ = false;
     std::vector<WasmNativeWindow*> windows_;
     WasmNativeWindow* focused_ = nullptr;
 };

@@ -69,7 +69,7 @@ Executables land in `build/<lib_type>/bin/examples/`.
 | `example_03_window_state` | Drive every window-state setter; log the events each one emits. |
 | `example_04_multi_window` | Open, focus and close windows; route events by window id. |
 | `example_05_monitors` | List displays; go fullscreen or borderless on each. |
-| `example_06_clipboard_icon` | Copy and paste text; change the window icon (VertexNova medallion first). |
+| `example_06_clipboard_icon` | Copy and paste text; change the window icon. |
 | `example_07_native_handle` | Inspect `NativeWindowHandle`, DPI, framebuffer size and capabilities. |
 
 **Rendering with OpenGL** (08-11)
@@ -101,7 +101,7 @@ exit cleanly. On CI (null backend) the runner performs a smoke cycle without ope
 | `03` | `A` `Z` `C` `T` `L`, arrows, `+` `-`, `S` | On top, resizable, cursor, title, limits, move and resize work; `S` matches what you see |
 | `04` | `N` twice; click each; `F`; `C` on a child; close the main window | Events carry the right window id; only the focused child closes; closing main ends the app |
 | `05` | `L`, `1`..`9`, `B`, `W` | Each monitor listed; window covers the chosen one and returns |
-| `06` | `C`, paste elsewhere; copy elsewhere, `V`; `I` | Text crosses applications (not on Wayland); the title bar or taskbar shows the medallion, then discs (not on macOS, Wayland or GNOME) |
+| `06` | `C`, paste elsewhere; copy elsewhere, `V`; `I` | Text crosses applications (not on Wayland); the window title says what happened; the title bar or taskbar shows an orange, green or blue disc (not on macOS, Wayland or GNOME) |
 | `07` | Resize, move to another display, `H` | Framebuffer size and scale match the display |
 | `08` | Drag, scroll, resize, `V`, the `03` keys | White frame stays on the window edge; cross stays under the pointer; `V` changes the frame time |
 | `09` | Move over each view, scroll, drag the top-left one, `1`..`4`, `0`, resize | Views keep their places and aspect; the frame and cross follow the pointer |

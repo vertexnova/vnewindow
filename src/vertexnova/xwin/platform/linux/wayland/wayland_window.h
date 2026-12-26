@@ -86,20 +86,20 @@ class WaylandNativeWindow final : public INativeWindow {
     WindowSize floating_size_{};
     /** Collected from xdg_toplevel.configure until xdg_surface.configure applies it. */
     WindowSize pending_size_{};
-    bool pending_fullscreen_ = false;
-    bool pending_maximized_ = false;
-    bool pending_suspended_ = false;
+    bool is_pending_fullscreen_ = false;
+    bool is_pending_maximized_ = false;
+    bool is_pending_suspended_ = false;
 
     /** Requested modes, ahead of the compositor's answer. */
-    bool fullscreen_ = false;
-    bool maximized_ = false;
-    bool observed_fullscreen_ = false;
-    bool observed_maximized_ = false;
+    bool is_fullscreen_ = false;
+    bool is_maximized_ = false;
+    bool is_observed_fullscreen_ = false;
+    bool is_observed_maximized_ = false;
     WindowMode cover_mode_ = WindowMode::eFullscreen;
 
-    bool shown_ = false;
-    bool configured_ = false;
-    bool transparent_ = false;
+    bool is_shown_ = false;
+    bool is_configured_ = false;
+    bool is_transparent_ = false;
 };
 
 }  // namespace vne::xwin

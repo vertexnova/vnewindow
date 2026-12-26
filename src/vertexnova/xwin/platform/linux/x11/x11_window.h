@@ -15,6 +15,8 @@
 #include <X11/Xlib.h>
 
 #include <cstdint>
+#include <span>
+#include <string>
 
 namespace vne::xwin {
 
@@ -73,21 +75,22 @@ class X11NativeWindow final : public INativeWindow {
     Cursor blank_cursor_ = 0;
     /** _NET_WM_SYNC_REQUEST: the counter, the value asked for, and whether its size has arrived. */
     XID sync_counter_ = 0;
-    int64_t sync_value_ = 0;
-    bool sync_requested_ = false;
-    bool sync_resized_ = false;
-    bool mapped_ = false;
-    bool focus_on_show_ = true;
+    uint32_t sync_value_low_ = 0;
+    int32_t sync_value_high_ = 0;
+    bool is_sync_requested_ = false;
+    bool has_sync_size_ = false;
+    bool is_mapped_ = false;
+    bool should_focus_on_show_ = true;
     bool has_position_ = false;
-    bool grab_wanted_ = false;
+    bool should_grab_pointer_ = false;
     /** Requested modes; the window manager's answer arrives as a property change. */
-    bool fullscreen_ = false;
-    bool maximized_ = false;
+    bool is_fullscreen_ = false;
+    bool is_maximized_ = false;
     WindowMode cover_mode_ = WindowMode::eFullscreen;
-    bool observed_fullscreen_ = false;
-    bool observed_maximized_ = false;
+    bool is_observed_fullscreen_ = false;
+    bool is_observed_maximized_ = false;
     /** Geometry to return to after covering another monitor. */
-    bool moved_for_monitor_ = false;
+    bool has_changed_monitor_ = false;
     WindowPosition windowed_position_{};
 };
 

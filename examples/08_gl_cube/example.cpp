@@ -50,7 +50,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
         if (!view_) {
             return false;
         }
-        view_->setVSync(vsync_);
+        view_->setVSync(is_vsync_on_);
         controls_.attach(window, mgr.getCapabilities());
         controls_.logHelp();
         VNE_LOG_INFO << "      [V] vsync; drag to turn the cube, scroll to zoom";
@@ -67,18 +67,12 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
             return true;
         }
 
-        if (!dragging_) {
+        if (!is_dragging_) {
             frame_.yaw += dt * kSpinRadiansPerSecond;
         }
         frame_.border_pixels = std::max(2.0F, std::round(3.0F * window->getDpiScale()));
         if (has_pointer_) {
-            // The pointer is in window units; the frame is drawn in framebuffer pixels.
-            const auto size = window->getSize();
-            const auto pixels = window->getFramebufferSize();
-            if (size.width != 0U && size.height != 0U) {
-                frame_.marker = {pointer_x_ * static_cast<float>(pixels.width) / static_cast<float>(size.width),
-                                 pointer_y_ * static_cast<float>(pixels.height) / static_cast<float>(size.height)};
-            }
+            frame_.marker = vne::xwin::examples::toFramebuffer(*window, pointer_x_, pointer_y_);
         }
         stats_.add(view_->render(frame_), window->getFramebufferSize());
         updateTitle();
@@ -92,9 +86,9 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
         switch (event.type()) {
             case EventType::eKeyPressed:
                 if (static_cast<const vne::events::KeyPressedEvent&>(event).keyCode() == vne::events::KeyCode::eV) {
-                    vsync_ = !vsync_;
-                    const bool changed = view_ && view_->setVSync(vsync_);
-                    VNE_LOG_INFO << "-> vsync " << (vsync_ ? "on" : "off")
+                    is_vsync_on_ = !is_vsync_on_;
+                    const bool changed = view_ && view_->setVSync(is_vsync_on_);
+                    VNE_LOG_INFO << "-> vsync " << (is_vsync_on_ ? "on" : "off")
                                  << (changed ? "" : "   (decided by the system here)");
                 }
                 break;
@@ -102,7 +96,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
             case EventType::eMouseButtonReleased: {
                 const auto& button = static_cast<const vne::events::MouseButtonEvent&>(event);
                 if (button.button() == vne::events::MouseButton::eLeft) {
-                    dragging_ = event.type() == EventType::eMouseButtonPressed;
+                    is_dragging_ = event.type() == EventType::eMouseButtonPressed;
                 }
                 break;
             }
@@ -115,7 +109,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
                 const auto& touch = static_cast<const vne::events::TouchPressEvent&>(event);
                 has_pointer_ = false;
                 movePointer(static_cast<float>(touch.x()), static_cast<float>(touch.y()));
-                dragging_ = true;
+                is_dragging_ = true;
                 break;
             }
             case EventType::eTouchMove: {
@@ -124,7 +118,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
                 break;
             }
             case EventType::eTouchRelease:
-                dragging_ = false;
+                is_dragging_ = false;
                 break;
             case EventType::eMouseScrolled: {
                 const auto& scroll = static_cast<const vne::events::MouseScrolledEvent&>(event);
@@ -147,7 +141,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
     static constexpr float kDragRadiansPerUnit = 0.01F;
 
     void movePointer(float x, float y) {
-        if (dragging_ && has_pointer_) {
+        if (is_dragging_ && has_pointer_) {
             frame_.yaw += (x - pointer_x_) * kDragRadiansPerUnit;
             frame_.pitch = std::clamp(frame_.pitch + (y - pointer_y_) * kDragRadiansPerUnit, -1.5F, 1.5F);
         }
@@ -166,7 +160,7 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
                       sizeof(title),
                       "08 GL Cube - %.2f ms, vsync %s",
                       static_cast<double>(titled_ms_),
-                      vsync_ ? "on" : "off");
+                      is_vsync_on_ ? "on" : "off");
         view_->window()->setTitle(title);
     }
 
@@ -178,8 +172,8 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
     vne::xwin::examples::PerfStats stats_;
     float titled_ms_ = 0.0F;
     bool has_pointer_ = false;
-    bool dragging_ = false;
-    bool vsync_ = true;
+    bool is_dragging_ = false;
+    bool is_vsync_on_ = true;
 };
 
 std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {

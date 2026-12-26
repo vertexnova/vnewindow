@@ -65,12 +65,12 @@ class MonitorsExample final : public vne::xwin::examples::ExampleBase {
                 VNE_LOG_INFO << "there is no monitor " << index + 1U;
                 return;
             }
-            const WindowMode mode = borderless_ ? WindowMode::eBorderless : WindowMode::eFullscreen;
+            const WindowMode mode = is_borderless_ ? WindowMode::eBorderless : WindowMode::eFullscreen;
             VNE_LOG_INFO << "-> " << vne::xwin::examples::describe(mode) << " on monitor " << index + 1U;
             window_->setWindowMode(mode, index);
         } else if (key == KeyCode::eB) {
-            borderless_ = !borderless_;
-            VNE_LOG_INFO << "digits now use " << (borderless_ ? "borderless" : "fullscreen");
+            is_borderless_ = !is_borderless_;
+            VNE_LOG_INFO << "digits now use " << (is_borderless_ ? "borderless" : "fullscreen");
         } else if (key == KeyCode::eW) {
             window_->setWindowMode(WindowMode::eWindowed);
         } else if (key == KeyCode::eL) {
@@ -100,7 +100,7 @@ class MonitorsExample final : public vne::xwin::examples::ExampleBase {
 
     vne::xwin::Window* window_ = nullptr;
     vne::xwin::WindowManager* mgr_ = nullptr;
-    bool borderless_ = false;
+    bool is_borderless_ = false;
 };
 
 std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {

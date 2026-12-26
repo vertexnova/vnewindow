@@ -168,15 +168,15 @@ void WindowControls::cycleCursor() {
 }
 
 void WindowControls::toggleLimits() {
-    limits_on_ = !limits_on_;
+    has_limits_ = !has_limits_;
     vne::xwin::WindowLimits limits;
-    if (limits_on_) {
+    if (has_limits_) {
         limits.min_size = {400U, 300U};
         limits.max_size = {1600U, 900U};
         limits.has_min_size = true;
         limits.has_max_size = true;
     }
-    command(std::string("setWindowLimits ") + (limits_on_ ? "400x300 .. 1600x900" : "cleared"),
+    command(std::string("setWindowLimits ") + (has_limits_ ? "400x300 .. 1600x900" : "cleared"),
             capabilities_.resizable);
     window_->setWindowLimits(limits);
 }

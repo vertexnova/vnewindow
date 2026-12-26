@@ -37,6 +37,8 @@ class ExampleRunner {
 
     ExampleRunner(const ExampleRunner&) = delete;
     ExampleRunner& operator=(const ExampleRunner&) = delete;
+    ExampleRunner(ExampleRunner&&) = delete;
+    ExampleRunner& operator=(ExampleRunner&&) = delete;
 
     /**
      * Create window manager, open window, register listeners, call onInit().
@@ -88,8 +90,8 @@ class ExampleRunner {
 
     bool is_initialized_ = false;
     bool is_running_ = false;
-    bool example_started_ = false;
-    bool cap_frame_rate_ = true;
+    bool is_example_started_ = false;
+    bool should_cap_frame_rate_ = true;
     Clock::time_point last_time_;
     void* platform_data_ = nullptr;
 };

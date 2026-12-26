@@ -51,7 +51,7 @@ class WasmNativeWindow final : public INativeWindow {
 
     // Used by WasmPlatform and the shell
     [[nodiscard]] WindowController& controller() const noexcept { return controller_; }
-    [[nodiscard]] bool isPrimary() const noexcept { return primary_; }
+    [[nodiscard]] bool isPrimary() const noexcept { return is_primary_; }
     void focusElement() const;
     void pageResized();
     void checkPixelRatio();
@@ -70,11 +70,11 @@ class WasmNativeWindow final : public INativeWindow {
     WasmPlatform& platform_;
     int shell_id_ = 0;
     std::string selector_;
-    bool created_ = false;
-    bool primary_ = false;
-    bool shell_ = false;
-    bool fullscreen_ = false;
-    bool pointer_disabled_ = false;
+    bool is_created_ = false;
+    bool is_primary_ = false;
+    bool is_in_shell_ = false;
+    bool is_fullscreen_ = false;
+    bool is_pointer_disabled_ = false;
     WindowMode requested_mode_ = WindowMode::eWindowed;
     uint32_t width_ = 0;           ///< CSS pixels
     uint32_t height_ = 0;          ///< CSS pixels

@@ -14,12 +14,21 @@
 
 #include <X11/Xlib.h>
 
+#include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace vne::xwin {
 
 class X11NativeWindow;
+
+/** Item sizes of a window property, in bits. Xlib passes 32-bit items as long, whatever its size. */
+inline constexpr int kX11Format8 = 8;
+inline constexpr int kX11Format32 = 32;
+/** Depth of a visual with an alpha channel. */
+inline constexpr int kX11ArgbDepth = 32;
 
 /** @brief Atoms interned once per connection. */
 struct X11Atoms {
@@ -28,6 +37,7 @@ struct X11Atoms {
     Atom net_wm_sync_request_counter = 0;
     Atom wm_state = 0;
     Atom net_wm_name = 0;
+    Atom net_wm_pid = 0;
     Atom net_wm_icon = 0;
     Atom net_wm_state = 0;
     Atom net_wm_state_fullscreen = 0;
@@ -82,8 +92,10 @@ class X11Platform final : public INativePlatform {
     [[nodiscard]] bool compositorActive() const;
     /** @brief Items of a format-32 window property; empty if it is absent. */
     [[nodiscard]] std::vector<unsigned long> property(::Window window, Atom name, Atom type) const;
-    /** True when the server can synchronize resizes with the window manager. */
-    [[nodiscard]] bool syncAvailable() const noexcept { return sync_available_; }
+    /** @brief Replaces a format-32 window property. */
+    void setProperty(::Window window, Atom name, Atom type, std::span<const unsigned long> items) const;
+    /** @brief True when the server can synchronize resizes with the window manager. */
+    [[nodiscard]] bool hasSyncExtension() const noexcept { return has_sync_extension_; }
     /** @brief Sends an EWMH request to the window manager. */
     void sendRootMessage(::Window window, Atom type, long data0, long data1 = 0, long data2 = 0, long data3 = 0) const;
 
@@ -93,7 +105,7 @@ class X11Platform final : public INativePlatform {
     void handleSelectionRequest(const XSelectionRequestEvent& request);
 
     Display* display_ = nullptr;
-    bool sync_available_ = false;
+    bool has_sync_extension_ = false;
     int screen_ = 0;
     ::Window root_ = 0;
     /** Never mapped; owns the clipboard so that it survives the application's windows. */

@@ -11,6 +11,7 @@
 
 #include "platform/linux/x11/x11_platform.h"
 
+#include "platform/linux/x11/x11_text.h"
 #include "platform/linux/x11/x11_window.h"
 
 #include "common/window_controller.h"
@@ -32,18 +33,20 @@
 #include <poll.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <span>
+#include <utility>
 
 namespace vne::xwin {
 namespace {
 CREATE_VNE_LOGGER_CATEGORY("vne.xwin.x11");
 
 constexpr float kDefaultDpi = 96.0F;
-constexpr int kBitsPerByte = 8;
-constexpr int kFormat32 = 32;
 constexpr long kMaxPropertyLength = 0x1FFFFFFFL;
 constexpr auto kClipboardTimeout = std::chrono::milliseconds(500);
 constexpr int kClipboardPollMs = 10;
@@ -59,10 +62,8 @@ int ignoreXError(Display* /*display*/, XErrorEvent* /*event*/) {
 class ScopedXErrorTrap {
    public:
     explicit ScopedXErrorTrap(Display* display)
-        : display_(display) {
-        XSync(display_, False);
-        previous_ = XSetErrorHandler(ignoreXError);
-    }
+        : display_(display)
+        , previous_(install(display)) {}
     ~ScopedXErrorTrap() {
         XSync(display_, False);
         XSetErrorHandler(previous_);
@@ -73,31 +74,96 @@ class ScopedXErrorTrap {
     ScopedXErrorTrap& operator=(ScopedXErrorTrap&&) = delete;
 
    private:
+    static XErrorHandler install(Display* display) {
+        XSync(display, False);  // errors of earlier requests still go to the old handler
+        return XSetErrorHandler(ignoreXError);
+    }
+
     Display* display_;
-    XErrorHandler previous_ = nullptr;
+    XErrorHandler previous_;
 };
 
-std::string latin1FromUtf8(const std::string& utf8) {
-    std::string out;
-    out.reserve(utf8.size());
-    for (std::size_t i = 0; i < utf8.size(); ++i) {
-        const auto lead = static_cast<unsigned char>(utf8[i]);
-        if (lead < 0x80U) {
-            out.push_back(static_cast<char>(lead));
-            continue;
-        }
-        // Only two-byte sequences starting with C2 or C3 fit in Latin-1.
-        if ((lead == 0xC2U || lead == 0xC3U) && i + 1U < utf8.size()) {
-            const auto next = static_cast<unsigned char>(utf8[++i]);
-            out.push_back(static_cast<char>(((lead & 0x03U) << 6U) | (next & 0x3FU)));
-            continue;
-        }
-        out.push_back('?');
-        while (i + 1U < utf8.size() && (static_cast<unsigned char>(utf8[i + 1U]) & 0xC0U) == 0x80U) {
-            ++i;
+/** Calls the matching X free function. */
+template<auto Free>
+struct XDeleter {
+    template<typename Resource>
+    void operator()(Resource* resource) const noexcept {
+        Free(resource);
+    }
+};
+
+struct PropertyData {
+    Atom type = None;
+    int format = 0;
+    unsigned long count = 0;
+    std::unique_ptr<unsigned char, XDeleter<XFree>> items;  ///< Null if the property is absent
+};
+
+PropertyData readProperty(Display* display, ::Window window, Atom name, Atom type, bool should_delete = false) {
+    PropertyData result;
+    unsigned long remaining = 0;
+    unsigned char* items = nullptr;
+    const int status = XGetWindowProperty(display,
+                                          window,
+                                          name,
+                                          0,
+                                          kMaxPropertyLength,
+                                          should_delete ? True : False,
+                                          type,
+                                          &result.type,
+                                          &result.format,
+                                          &result.count,
+                                          &remaining,
+                                          &items);
+    if (status == Success) {
+        result.items.reset(items);
+    }
+    return result;
+}
+
+#if VNE_XWIN_HAS_XRANDR
+
+using RandrMonitors = std::unique_ptr<XRRMonitorInfo, XDeleter<XRRFreeMonitors>>;
+using RandrResources = std::unique_ptr<XRRScreenResources, XDeleter<XRRFreeScreenResources>>;
+using RandrOutput = std::unique_ptr<XRROutputInfo, XDeleter<XRRFreeOutputInfo>>;
+using RandrCrtc = std::unique_ptr<XRRCrtcInfo, XDeleter<XRRFreeCrtcInfo>>;
+
+/** @return 0 when the server does not say. */
+uint32_t refreshRate(Display* display, XRRScreenResources* resources, const XRRMonitorInfo& monitor) {
+    if (resources == nullptr || monitor.noutput <= 0) {
+        return 0U;
+    }
+    const RandrOutput output(XRRGetOutputInfo(display, resources, monitor.outputs[0]));
+    if (!output || output->crtc == None) {
+        return 0U;
+    }
+    const RandrCrtc crtc(XRRGetCrtcInfo(display, resources, output->crtc));
+    if (!crtc) {
+        return 0U;
+    }
+    for (const XRRModeInfo& mode : std::span(resources->modes, static_cast<std::size_t>(resources->nmode))) {
+        if (mode.id == crtc->mode && mode.hTotal != 0U && mode.vTotal != 0U) {
+            const double pixels_per_frame = static_cast<double>(mode.hTotal) * mode.vTotal;
+            return static_cast<uint32_t>(std::lround(static_cast<double>(mode.dotClock) / pixels_per_frame));
         }
     }
-    return out;
+    return 0U;
+}
+
+#endif
+
+/** The part of @p bounds inside @p area, or all of it when they do not overlap. */
+WindowBounds clippedTo(const WindowBounds& bounds, const WindowBounds& area) {
+    const auto right = [](const WindowBounds& b) { return static_cast<int64_t>(b.position.x) + b.size.width; };
+    const auto bottom = [](const WindowBounds& b) { return static_cast<int64_t>(b.position.y) + b.size.height; };
+    const int32_t x = std::max(bounds.position.x, area.position.x);
+    const int32_t y = std::max(bounds.position.y, area.position.y);
+    const int64_t width = std::min(right(bounds), right(area)) - x;
+    const int64_t height = std::min(bottom(bounds), bottom(area)) - y;
+    if (width <= 0 || height <= 0) {
+        return bounds;
+    }
+    return {{x, y}, {static_cast<uint32_t>(width), static_cast<uint32_t>(height)}};
 }
 
 }  // namespace
@@ -128,7 +194,7 @@ bool X11Platform::connect(std::string& error) {
     int error_base = 0;
     int major = 0;
     int minor = 0;
-    sync_available_ =
+    has_sync_extension_ =
         XSyncQueryExtension(display_, &event_base, &error_base) != 0 && XSyncInitialize(display_, &major, &minor) != 0;
 #endif
 
@@ -222,7 +288,7 @@ void X11Platform::sendRootMessage(::Window window, Atom type, long data0, long d
     event.type = ClientMessage;
     event.xclient.window = window;
     event.xclient.message_type = type;
-    event.xclient.format = kFormat32;
+    event.xclient.format = kX11Format32;
     event.xclient.data.l[0] = data0;
     event.xclient.data.l[1] = data1;
     event.xclient.data.l[2] = data2;
@@ -274,34 +340,13 @@ std::string X11Platform::clipboardText() {
         return {};
     }
 
-    Atom type = None;
-    int format = 0;
-    unsigned long count = 0;
-    unsigned long remaining = 0;
-    unsigned char* data = nullptr;
-    std::string text;
-    if (XGetWindowProperty(display_,
-                           helper_,
-                           atoms_.clipboard_property,
-                           0,
-                           kMaxPropertyLength,
-                           True,
-                           AnyPropertyType,
-                           &type,
-                           &format,
-                           &count,
-                           &remaining,
-                           &data)
-        == Success) {
-        // INCR (incremental transfer of very large text) is not supported.
-        if (data != nullptr && type != atoms_.incr && format == kBitsPerByte) {
-            text.assign(reinterpret_cast<const char*>(data), count);
-        }
-        if (data != nullptr) {
-            XFree(data);
-        }
+    const PropertyData answer =
+        readProperty(display_, helper_, atoms_.clipboard_property, AnyPropertyType, /*should_delete=*/true);
+    // INCR (incremental transfer of very large text) is not supported.
+    if (!answer.items || answer.type == atoms_.incr || answer.format != kX11Format8) {
+        return {};
     }
-    return text;
+    return {reinterpret_cast<const char*>(answer.items.get()), answer.count};
 }
 
 void X11Platform::handleSelectionRequest(const XSelectionRequestEvent& request) {
@@ -331,13 +376,13 @@ void X11Platform::handleSelectionRequest(const XSelectionRequestEvent& request) 
 
     if (request.selection == atoms_.clipboard && request.property != None) {
         if (request.target == atoms_.targets) {
-            const Atom offered[] = {atoms_.targets, atoms_.utf8_string, XA_STRING};
-            put(XA_ATOM, kFormat32, offered, sizeof(offered) / sizeof(offered[0]));
+            const std::array<Atom, 3> offered{atoms_.targets, atoms_.utf8_string, XA_STRING};
+            put(XA_ATOM, kX11Format32, offered.data(), offered.size());
         } else if (request.target == atoms_.utf8_string && clipboard_.size() <= max_bytes) {
-            put(atoms_.utf8_string, kBitsPerByte, clipboard_.data(), clipboard_.size());
+            put(atoms_.utf8_string, kX11Format8, clipboard_.data(), clipboard_.size());
         } else if (request.target == XA_STRING && clipboard_.size() <= max_bytes) {
             const std::string latin1 = latin1FromUtf8(clipboard_);
-            put(XA_STRING, kBitsPerByte, latin1.data(), latin1.size());
+            put(XA_STRING, kX11Format8, latin1.data(), latin1.size());
         }
     }
     XSendEvent(display_, request.requestor, False, NoEventMask, reinterpret_cast<XEvent*>(&reply));
@@ -354,6 +399,7 @@ void X11Platform::internAtoms() {
     atoms_.net_wm_sync_request_counter = atom("_NET_WM_SYNC_REQUEST_COUNTER");
     atoms_.wm_state = atom("WM_STATE");
     atoms_.net_wm_name = atom("_NET_WM_NAME");
+    atoms_.net_wm_pid = atom("_NET_WM_PID");
     atoms_.net_wm_icon = atom("_NET_WM_ICON");
     atoms_.net_wm_state = atom("_NET_WM_STATE");
     atoms_.net_wm_state_fullscreen = atom("_NET_WM_STATE_FULLSCREEN");
@@ -375,62 +421,32 @@ void X11Platform::internAtoms() {
 }
 
 std::vector<unsigned long> X11Platform::property(::Window window, Atom name, Atom type) const {
-    std::vector<unsigned long> values;
-    Atom actual_type = None;
-    int format = 0;
-    unsigned long count = 0;
-    unsigned long remaining = 0;
-    unsigned char* data = nullptr;
-    if (XGetWindowProperty(display_,
-                           window,
-                           name,
-                           0,
-                           kMaxPropertyLength,
-                           False,
-                           type,
-                           &actual_type,
-                           &format,
-                           &count,
-                           &remaining,
-                           &data)
-        == Success) {
-        // Xlib returns format-32 items as long, whatever the size of long is.
-        if (data != nullptr && format == kFormat32) {
-            const auto* items = reinterpret_cast<const unsigned long*>(data);
-            values.assign(items, items + count);
-        }
-        if (data != nullptr) {
-            XFree(data);
-        }
+    const PropertyData data = readProperty(display_, window, name, type);
+    if (!data.items || data.format != kX11Format32) {
+        return {};
     }
-    return values;
+    const auto* first = reinterpret_cast<const unsigned long*>(data.items.get());
+    return {first, first + data.count};
+}
+
+void X11Platform::setProperty(::Window window, Atom name, Atom type, std::span<const unsigned long> items) const {
+    XChangeProperty(display_,
+                    window,
+                    name,
+                    type,
+                    kX11Format32,
+                    PropModeReplace,
+                    reinterpret_cast<const unsigned char*>(items.data()),
+                    static_cast<int>(items.size()));
 }
 
 void X11Platform::readScale() {
     scale_ = 1.0F;
-    Atom type = None;
-    int format = 0;
-    unsigned long count = 0;
-    unsigned long remaining = 0;
-    unsigned char* data = nullptr;
-    if (XGetWindowProperty(display_,
-                           root_,
-                           XA_RESOURCE_MANAGER,
-                           0,
-                           kMaxPropertyLength,
-                           False,
-                           XA_STRING,
-                           &type,
-                           &format,
-                           &count,
-                           &remaining,
-                           &data)
-            != Success
-        || data == nullptr) {
+    const PropertyData data = readProperty(display_, root_, XA_RESOURCE_MANAGER, XA_STRING);
+    if (!data.items) {
         return;
     }
-    const std::string resources(reinterpret_cast<const char*>(data), count);
-    XFree(data);
+    const std::string resources(reinterpret_cast<const char*>(data.items.get()), data.count);
     constexpr const char* kKey = "Xft.dpi:";
     std::size_t at = resources.find(kKey);
     while (at != std::string::npos && at != 0U && resources[at - 1U] != '\n') {
@@ -472,7 +488,7 @@ WindowCapabilities X11Platform::capabilities() const {
     capabilities.always_on_top = true;
     XVisualInfo visual{};
     capabilities.transparency =
-        display_ && compositorActive() && XMatchVisualInfo(display_, screen_, 32, TrueColor, &visual) != 0;
+        display_ && compositorActive() && XMatchVisualInfo(display_, screen_, kX11ArgbDepth, TrueColor, &visual) != 0;
     capabilities.cursor = true;
     capabilities.icon = true;
     capabilities.clipboard = true;
@@ -487,41 +503,18 @@ std::vector<MonitorInfo> X11Platform::monitors() const {
     }
 #if VNE_XWIN_HAS_XRANDR
     int count = 0;
-    XRRMonitorInfo* monitors = XRRGetMonitors(display_, root_, True, &count);
-    XRRScreenResources* resources = XRRGetScreenResourcesCurrent(display_, root_);
-    for (int i = 0; monitors != nullptr && i < count; ++i) {
-        const XRRMonitorInfo& monitor = monitors[i];
+    const RandrMonitors monitors(XRRGetMonitors(display_, root_, True, &count));
+    const RandrResources resources(XRRGetScreenResourcesCurrent(display_, root_));
+    for (const XRRMonitorInfo& monitor : std::span(monitors.get(), monitors ? static_cast<std::size_t>(count) : 0U)) {
         MonitorInfo info;
-        if (char* name = XGetAtomName(display_, monitor.name)) {
-            info.name = name;
-            XFree(name);
+        if (const std::unique_ptr<char, XDeleter<XFree>> name{XGetAtomName(display_, monitor.name)}) {
+            info.name = name.get();
         }
         info.bounds = {{monitor.x, monitor.y},
                        {static_cast<uint32_t>(monitor.width), static_cast<uint32_t>(monitor.height)}};
         info.is_primary = monitor.primary != 0;
-        if (resources != nullptr && monitor.noutput > 0) {
-            if (XRROutputInfo* output = XRRGetOutputInfo(display_, resources, monitor.outputs[0])) {
-                XRRCrtcInfo* crtc = output->crtc ? XRRGetCrtcInfo(display_, resources, output->crtc) : nullptr;
-                for (int m = 0; crtc != nullptr && m < resources->nmode; ++m) {
-                    const XRRModeInfo& mode = resources->modes[m];
-                    if (mode.id == crtc->mode && mode.hTotal != 0U && mode.vTotal != 0U) {
-                        info.refresh_rate_hz = static_cast<uint32_t>(std::lround(
-                            static_cast<double>(mode.dotClock) / (static_cast<double>(mode.hTotal) * mode.vTotal)));
-                    }
-                }
-                if (crtc != nullptr) {
-                    XRRFreeCrtcInfo(crtc);
-                }
-                XRRFreeOutputInfo(output);
-            }
-        }
+        info.refresh_rate_hz = refreshRate(display_, resources.get(), monitor);
         result.push_back(std::move(info));
-    }
-    if (resources != nullptr) {
-        XRRFreeScreenResources(resources);
-    }
-    if (monitors != nullptr) {
-        XRRFreeMonitors(monitors);
     }
 #endif
     if (result.empty()) {
@@ -541,23 +534,17 @@ std::vector<MonitorInfo> X11Platform::monitors() const {
     // The window manager publishes one work area per desktop, for the whole screen.
     const std::vector<unsigned long> desktop = property(root_, atoms_.net_current_desktop, XA_CARDINAL);
     const std::vector<unsigned long> areas = property(root_, atoms_.net_workarea, XA_CARDINAL);
-    const std::size_t first = (desktop.empty() ? 0U : static_cast<std::size_t>(desktop[0])) * 4U;
+    const std::size_t first = (desktop.empty() ? 0U : desktop[0]) * 4U;  // x, y, width, height
     for (std::size_t i = 0; i < result.size(); ++i) {
         MonitorInfo& info = result[i];
         info.index = static_cast<uint32_t>(i);
         info.dpi_scale = scale_;
         info.work_area = info.bounds;
         if (first + 3U < areas.size()) {
-            const auto x0 = std::max<long>(info.bounds.position.x, static_cast<long>(areas[first]));
-            const auto y0 = std::max<long>(info.bounds.position.y, static_cast<long>(areas[first + 1U]));
-            const auto x1 = std::min<long>(info.bounds.position.x + static_cast<long>(info.bounds.size.width),
-                                           static_cast<long>(areas[first] + areas[first + 2U]));
-            const auto y1 = std::min<long>(info.bounds.position.y + static_cast<long>(info.bounds.size.height),
-                                           static_cast<long>(areas[first + 1U] + areas[first + 3U]));
-            if (x1 > x0 && y1 > y0) {
-                info.work_area = {{static_cast<int32_t>(x0), static_cast<int32_t>(y0)},
-                                  {static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0)}};
-            }
+            info.work_area =
+                clippedTo(info.bounds,
+                          {{static_cast<int32_t>(areas[first]), static_cast<int32_t>(areas[first + 1U])},
+                           {static_cast<uint32_t>(areas[first + 2U]), static_cast<uint32_t>(areas[first + 3U])}});
         }
     }
     return result;

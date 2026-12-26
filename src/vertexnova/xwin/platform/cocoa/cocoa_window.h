@@ -14,6 +14,7 @@
 
 #include "common/native_window.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -53,6 +54,8 @@ class CocoaNativeWindow final : public INativeWindow {
     void reportPosition();
     void focusChanged(bool focused);
     void fullscreenChanged(bool fullscreen);
+    /** @brief AppKit gave up on a transition; the window stays in the mode it was in. */
+    void fullscreenFailed();
     /** @brief Where the pointer is, in view coordinates; a disabled pointer only reports movement. */
     void pointer(double x, double y, double delta_x, double delta_y, double& out_x, double& out_y);
     /** @brief Re-points the first responder at our view after AppKit rebuilds or reparents it. */
@@ -69,17 +72,17 @@ class CocoaNativeWindow final : public INativeWindow {
     void* ns_view_ = nullptr;
     void* ns_delegate_ = nullptr;
     WindowCursor cursor_ = WindowCursor::eNormal;
-    bool focused_at_show_ = true;
-    bool key_ = false;
-    bool pointer_locked_ = false;
+    bool should_focus_on_show_ = true;
+    bool is_key_ = false;
+    bool is_pointer_locked_ = false;
     double pointer_x_ = 0.0;
     double pointer_y_ = 0.0;
     /** Borderless: the frame to go back to is saved. */
-    bool covering_ = false;
+    bool is_covering_ = false;
     uint64_t saved_style_ = 0;
-    double saved_frame_[4] = {0.0, 0.0, 0.0, 0.0};
-    bool fullscreen_ = false;
-    bool transitioning_ = false;  ///< AppKit ignores toggles while it animates
+    std::array<double, 4> saved_frame_{};
+    bool is_fullscreen_ = false;
+    bool is_transitioning_ = false;  ///< AppKit ignores toggles while it animates
     /** A mode that waits for the window to be shown, or for fullscreen to finish changing. */
     bool has_pending_mode_ = false;
     WindowMode pending_mode_ = WindowMode::eWindowed;

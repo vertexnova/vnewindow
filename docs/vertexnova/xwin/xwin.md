@@ -24,8 +24,8 @@ shares are written once; each backend only makes operating-system calls.
 flowchart TD
     F[WindowFactory] --> M[WindowManager]
     M -->|owns| W[Window]
-    M --> MC[WindowManagerImpl<br/>list, primary, focus, pump]
-    W --> WC[WindowImpl<br/>state, rules, events]
+    M --> MC[WindowRegistry<br/>list, primary, focus, pump]
+    W --> WC[WindowController<br/>state, rules, events]
     MC --> P[INativePlatform<br/>X11Platform, ...]
     WC --> N[INativeWindow<br/>X11NativeWindow, ...]
     P --> OS[Window system]
@@ -35,11 +35,11 @@ flowchart TD
 | Layer | Types | Where |
 |-------|-------|-------|
 | Public | `WindowFactory`, `WindowManager`, `Window`, `WindowDescriptor`, `WindowCapabilities`, `NativeWindowHandle` | `include/vertexnova/xwin/` |
-| Shared rules | `WindowManagerImpl`, `WindowImpl`, `EventEmitter` | `src/vertexnova/xwin/common/` |
+| Shared rules | `WindowRegistry`, `WindowController` (`common/`), `EventEmitter` | `src/vertexnova/xwin/` |
 | Backends | `INativePlatform`, `INativeWindow` | `src/vertexnova/xwin/platform/` |
 
 A backend reports what the window system did (`notifyResize`, `notifyFocus`, `requestClose`,
-`key`, ...) and keeps no copy of window state. `WindowImpl` drops duplicates, updates the getters and
+`dispatchKey`, ...) and keeps no copy of window state. `WindowController` drops duplicates, updates the getters and
 emits one event per real change.
 
 ## Using the library

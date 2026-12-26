@@ -77,7 +77,7 @@ inline void unpackWin32NativeKey(uint64_t packed, std::uintptr_t* vk_out, std::u
 /** @brief Win32 mouse: low 32 = UINT msg, high 32 = WPARAM for XBUTTON. */
 [[nodiscard]] inline uint64_t packWin32Mouse(unsigned int msg, std::uintptr_t w_param) noexcept {
     uint64_t p = static_cast<uint64_t>(msg) & kWin32MsgMask;
-    p |= ((w_param & 0xFFFFFFFFULL) << kWin32WParamShift);  // ULL keeps it 64-bit on 32-bit targets
+    p |= static_cast<uint64_t>(static_cast<std::uint32_t>(w_param)) << kWin32WParamShift;
     return p;
 }
 

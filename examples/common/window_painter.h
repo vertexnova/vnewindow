@@ -32,6 +32,8 @@ class WindowPainter {
 
     WindowPainter(const WindowPainter&) = delete;
     WindowPainter& operator=(const WindowPainter&) = delete;
+    WindowPainter(WindowPainter&&) = delete;
+    WindowPainter& operator=(WindowPainter&&) = delete;
 
     void paint();
 

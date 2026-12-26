@@ -144,7 +144,7 @@ class WaylandPlatform final : public INativePlatform {
     int32_t scroll_steps_x_ = 0;
     int32_t scroll_steps_y_ = 0;
 
-    bool connection_lost_ = false;
+    bool is_connection_lost_ = false;
     std::vector<std::unique_ptr<WaylandOutput>> outputs_;
     std::unordered_map<wl_surface*, WaylandNativeWindow*> windows_;
     std::unordered_map<int32_t, Touch> touches_;

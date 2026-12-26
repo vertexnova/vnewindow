@@ -130,7 +130,11 @@ class VNE_XWIN_API Window final {
     [[nodiscard]] bool isTransparent() const noexcept;
     void setCursor(WindowCursor cursor);
     [[nodiscard]] WindowCursor getCursor() const noexcept;
-    /** @brief Sets the icon from tightly packed RGBA8 rows, top row first. */
+    /**
+     * @brief Sets the icon from tightly packed RGBA8 rows, top row first.
+     *
+     * Where it shows is up to the desktop. GNOME ignores it and uses the application's .desktop file.
+     */
     void setWindowIcon(std::span<const uint8_t> rgba_pixels, uint32_t width, uint32_t height);
 
    private:

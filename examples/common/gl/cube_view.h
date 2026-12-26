@@ -30,6 +30,17 @@ struct CubePane {
     CubeFrame frame;
 };
 
+/** The pointer is in window units; everything drawn is in framebuffer pixels. */
+[[nodiscard]] inline CubeFrame::Point toFramebuffer(const vne::xwin::Window& window, float x, float y) {
+    const vne::xwin::WindowSize size = window.getSize();
+    const vne::xwin::WindowSize pixels = window.getFramebufferSize();
+    if (size.width == 0U || size.height == 0U) {
+        return {x, y};
+    }
+    return {x * static_cast<float>(pixels.width) / static_cast<float>(size.width),
+            y * static_cast<float>(pixels.height) / static_cast<float>(size.height)};
+}
+
 class CubeView {
    public:
     /** @return nullptr with the reason logged. */
@@ -58,6 +69,8 @@ class CubeView {
 
     CubeView(const CubeView&) = delete;
     CubeView& operator=(const CubeView&) = delete;
+    CubeView(CubeView&&) = delete;
+    CubeView& operator=(CubeView&&) = delete;
 
     FrameTiming render(const CubeFrame& frame) {
         const vne::xwin::WindowSize size = window_->getFramebufferSize();

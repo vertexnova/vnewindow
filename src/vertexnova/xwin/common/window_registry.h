@@ -44,7 +44,7 @@ class WindowRegistry final {
 
     [[nodiscard]] bool connect(std::string& error);
     void shutdown();
-    [[nodiscard]] bool isConnected() const noexcept { return connected_ && !shutdown_requested_; }
+    [[nodiscard]] bool isConnected() const noexcept { return is_connected_ && !is_shutdown_requested_; }
 
     // -- Windows ----------------------------------------------------------------------------------
 
@@ -108,8 +108,8 @@ class WindowRegistry final {
     const WindowController* focused_ = nullptr;
     const std::thread::id owner_thread_ = std::this_thread::get_id();
     int dispatch_depth_ = 0;
-    bool connected_ = false;
-    bool shutdown_requested_ = false;
+    bool is_connected_ = false;
+    bool is_shutdown_requested_ = false;
 };
 
 }  // namespace vne::xwin

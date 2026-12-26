@@ -41,10 +41,10 @@ namespace {
 [[maybe_unused]] constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFu;
 [[maybe_unused]] constexpr std::uint8_t kMouseButtonMask = 7U;
 
-/* Native -> MouseButton for X11/Wayland: unmapped values use vne::events::MouseButton::eUnknown (input_mapping.h;
- * TODO(vneevents): replace with MouseButton::eUnknown). */
-
 #if VNE_XWIN_HAS_X11
+constexpr unsigned int kX11BackButton = 8U;
+constexpr unsigned int kX11ForwardButton = 9U;
+
 MouseButton mapX11NativeButtonToMouse(unsigned int b) {
     switch (b) {
         case 1U:
@@ -53,12 +53,12 @@ MouseButton mapX11NativeButtonToMouse(unsigned int b) {
             return MouseButton::eMiddle;
         case 3U:
             return MouseButton::eRight;
-        case 8U:  // back
+        case kX11BackButton:
             return MouseButton::eButton3;
-        case 9U:  // forward
+        case kX11ForwardButton:
             return MouseButton::eButton4;
         default:
-            return vne::events::MouseButton::eUnknown;
+            return MouseButton::eUnknown;
     }
 }
 
@@ -73,8 +73,12 @@ MouseButton mapLinuxEvdevButtonToMouse(std::uint32_t btn) {
             return MouseButton::eRight;
         case BTN_MIDDLE:
             return MouseButton::eMiddle;
+        case BTN_SIDE:  // back
+            return MouseButton::eButton3;
+        case BTN_EXTRA:  // forward
+            return MouseButton::eButton4;
         default:
-            return vne::events::MouseButton::eUnknown;
+            return MouseButton::eUnknown;
     }
 }
 
@@ -131,7 +135,7 @@ MouseButton mapNativeMouseToEventsDefault(WindowAPI api, uint64_t native_mouse_p
         if (bn <= kMouseButtonMask) {
             return static_cast<MouseButton>(bn);
         }
-        return MouseButton::eLeft;
+        return MouseButton::eUnknown;
     }
 #endif
 #if VNE_XWIN_HAS_UIKIT
@@ -140,7 +144,7 @@ MouseButton mapNativeMouseToEventsDefault(WindowAPI api, uint64_t native_mouse_p
         if (bn <= kMouseButtonMask) {
             return static_cast<MouseButton>(bn);
         }
-        return MouseButton::eLeft;
+        return MouseButton::eUnknown;
     }
 #endif
 #if VNE_XWIN_HAS_X11
@@ -155,7 +159,7 @@ MouseButton mapNativeMouseToEventsDefault(WindowAPI api, uint64_t native_mouse_p
 #endif
     (void)native_mouse_packed;
     (void)api;
-    return vne::events::MouseButton::eUnknown;
+    return MouseButton::eUnknown;
 }
 
 std::uint8_t mapNativeModifiersToEventsDefault(WindowAPI api, std::uint64_t native_modifiers_packed) noexcept {
@@ -203,7 +207,7 @@ KeyCode mapNativeKeyToEvents(WindowAPI api, uint64_t native_key_packed, const Wi
 MouseButton mapNativeMouseToEvents(WindowAPI api, uint64_t native_mouse_packed, const WindowInputMapping* mapping) {
     if (mapping && mapping->native_mouse_to_events) {
         const MouseButton b = mapping->native_mouse_to_events(api, native_mouse_packed);
-        if (b != vne::events::MouseButton::eUnknown) {
+        if (b != MouseButton::eUnknown) {
             return b;
         }
     }

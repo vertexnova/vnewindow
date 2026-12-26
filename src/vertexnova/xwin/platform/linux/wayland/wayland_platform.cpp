@@ -20,9 +20,12 @@
 #include <vertexnova/xwin/input_mapping.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include <poll.h>
 #include <sys/mman.h>
@@ -52,6 +55,7 @@ constexpr int kTextBufferSize = 32;
 /** Scroll distance of one wheel notch on compositors that send no discrete steps. */
 constexpr double kAxisUnitsPerNotch = 10.0;
 constexpr int kDefaultCursorSize = 24;
+constexpr double kMillihertzPerHertz = 1000.0;
 
 }  // namespace
 
@@ -76,15 +80,15 @@ struct WaylandPlatformListeners {
         } else if (is(xdg_wm_base_interface)) {
             const auto known = static_cast<uint32_t>(xdg_wm_base_interface.version);
             platform.wm_base_ = static_cast<xdg_wm_base*>(bind(xdg_wm_base_interface, std::min(kWmBaseVersion, known)));
-            xdg_wm_base_add_listener(platform.wm_base_, &kWmBase, data);
+            xdg_wm_base_add_listener(platform.wm_base_, &s_wm_base_listener, data);
         } else if (is(wl_seat_interface) && platform.seat_ == nullptr) {
             platform.seat_ = static_cast<wl_seat*>(bind(wl_seat_interface, kSeatVersion));
-            wl_seat_add_listener(platform.seat_, &kSeat, data);
+            wl_seat_add_listener(platform.seat_, &s_seat_listener, data);
         } else if (is(wl_output_interface)) {
             auto output = std::make_unique<WaylandOutput>();
             output->output = static_cast<wl_output*>(bind(wl_output_interface, kOutputVersion));
             output->global_name = name;
-            wl_output_add_listener(output->output, &kOutput, data);
+            wl_output_add_listener(output->output, &s_output_listener, data);
             platform.outputs_.push_back(std::move(output));
         } else if (is(wl_shm_interface)) {
             platform.shm_ = static_cast<wl_shm*>(bind(wl_shm_interface, 1U));
@@ -155,14 +159,14 @@ struct WaylandPlatformListeners {
 
         if (keyboard && platform.keyboard_ == nullptr) {
             platform.keyboard_ = wl_seat_get_keyboard(seat);
-            wl_keyboard_add_listener(platform.keyboard_, &kKeyboard, data);
+            wl_keyboard_add_listener(platform.keyboard_, &s_keyboard_listener, data);
         } else if (!keyboard && platform.keyboard_ != nullptr) {
             wl_keyboard_destroy(platform.keyboard_);
             platform.keyboard_ = nullptr;
         }
         if (pointer && platform.pointer_ == nullptr) {
             platform.pointer_ = wl_seat_get_pointer(seat);
-            wl_pointer_add_listener(platform.pointer_, &kPointer, data);
+            wl_pointer_add_listener(platform.pointer_, &s_pointer_listener, data);
         } else if (!pointer && platform.pointer_ != nullptr) {
             wl_pointer_destroy(platform.pointer_);
             platform.pointer_ = nullptr;
@@ -170,7 +174,7 @@ struct WaylandPlatformListeners {
         }
         if (touch && platform.touch_ == nullptr) {
             platform.touch_ = wl_seat_get_touch(seat);
-            wl_touch_add_listener(platform.touch_, &kTouch, data);
+            wl_touch_add_listener(platform.touch_, &s_touch_listener, data);
         } else if (!touch && platform.touch_ != nullptr) {
             wl_touch_destroy(platform.touch_);
             platform.touch_ = nullptr;
@@ -336,68 +340,68 @@ struct WaylandPlatformListeners {
     static void touchOrientation(void*, wl_touch*, int32_t, wl_fixed_t) {}
 
     /* Value-init then assign: avoids -Wmissing-field-initializers when protocols add members. */
-    static inline const wl_registry_listener kRegistry = [] {
-        wl_registry_listener l{};
-        l.global = global;
-        l.global_remove = globalRemove;
-        return l;
+    static inline const wl_registry_listener s_registry_listener = [] {
+        wl_registry_listener listener{};
+        listener.global = global;
+        listener.global_remove = globalRemove;
+        return listener;
     }();
-    static inline const xdg_wm_base_listener kWmBase = [] {
-        xdg_wm_base_listener l{};
-        l.ping = ping;
-        return l;
+    static inline const xdg_wm_base_listener s_wm_base_listener = [] {
+        xdg_wm_base_listener listener{};
+        listener.ping = ping;
+        return listener;
     }();
-    static inline const wl_output_listener kOutput = [] {
-        wl_output_listener l{};
-        l.geometry = geometry;
-        l.mode = mode;
-        l.done = outputDone;
-        l.scale = scale;
+    static inline const wl_output_listener s_output_listener = [] {
+        wl_output_listener listener{};
+        listener.geometry = geometry;
+        listener.mode = mode;
+        listener.done = outputDone;
+        listener.scale = scale;
 #if defined(WL_OUTPUT_NAME_SINCE_VERSION)
-        l.name = outputName;
-        l.description = outputDescription;
+        listener.name = outputName;
+        listener.description = outputDescription;
 #endif
-        return l;
+        return listener;
     }();
-    static inline const wl_seat_listener kSeat = [] {
-        wl_seat_listener l{};
-        l.capabilities = capabilities;
-        l.name = seatName;
-        return l;
+    static inline const wl_seat_listener s_seat_listener = [] {
+        wl_seat_listener listener{};
+        listener.capabilities = capabilities;
+        listener.name = seatName;
+        return listener;
     }();
-    static inline const wl_keyboard_listener kKeyboard = [] {
-        wl_keyboard_listener l{};
-        l.keymap = keymap;
-        l.enter = keyboardEnter;
-        l.leave = keyboardLeave;
-        l.key = key;
-        l.modifiers = keyModifiers;
-        l.repeat_info = repeatInfo;
-        return l;
+    static inline const wl_keyboard_listener s_keyboard_listener = [] {
+        wl_keyboard_listener listener{};
+        listener.keymap = keymap;
+        listener.enter = keyboardEnter;
+        listener.leave = keyboardLeave;
+        listener.key = key;
+        listener.modifiers = keyModifiers;
+        listener.repeat_info = repeatInfo;
+        return listener;
     }();
-    static inline const wl_pointer_listener kPointer = [] {
-        wl_pointer_listener l{};
-        l.enter = pointerEnter;
-        l.leave = pointerLeave;
-        l.motion = motion;
-        l.button = button;
-        l.axis = axis;
-        l.frame = frame;
-        l.axis_source = axisSource;
-        l.axis_stop = axisStop;
-        l.axis_discrete = axisDiscrete;
-        return l;
+    static inline const wl_pointer_listener s_pointer_listener = [] {
+        wl_pointer_listener listener{};
+        listener.enter = pointerEnter;
+        listener.leave = pointerLeave;
+        listener.motion = motion;
+        listener.button = button;
+        listener.axis = axis;
+        listener.frame = frame;
+        listener.axis_source = axisSource;
+        listener.axis_stop = axisStop;
+        listener.axis_discrete = axisDiscrete;
+        return listener;
     }();
-    static inline const wl_touch_listener kTouch = [] {
-        wl_touch_listener l{};
-        l.down = touchDown;
-        l.up = touchUp;
-        l.motion = touchMotion;
-        l.frame = touchFrame;
-        l.cancel = touchCancel;
-        l.shape = touchShape;
-        l.orientation = touchOrientation;
-        return l;
+    static inline const wl_touch_listener s_touch_listener = [] {
+        wl_touch_listener listener{};
+        listener.down = touchDown;
+        listener.up = touchUp;
+        listener.motion = touchMotion;
+        listener.frame = touchFrame;
+        listener.cancel = touchCancel;
+        listener.shape = touchShape;
+        listener.orientation = touchOrientation;
+        return listener;
     }();
 };
 
@@ -436,9 +440,9 @@ void WaylandPlatform::handleKey(uint32_t key, bool pressed) {
     WindowController& controller = window->controller();
     controller.dispatchKey(controller.mapKey(packXkbNativeKey(symbol)), pressed, modifiers(*window));
     if (pressed) {
-        char text[kTextBufferSize] = {};
-        if (xkb_state_key_get_utf8(xkb_state_, code, text, sizeof(text)) > 0) {
-            controller.dispatchText(text);
+        std::array<char, kTextBufferSize> text{};
+        if (xkb_state_key_get_utf8(xkb_state_, code, text.data(), text.size()) > 0) {
+            controller.dispatchText(text.data());
         }
     }
 }
@@ -482,7 +486,7 @@ void WaylandPlatform::removeOutput(uint32_t global_name) {
 }
 
 void WaylandPlatform::pumpEvents() {
-    if (!display_ || connection_lost_) {
+    if (!display_ || is_connection_lost_) {
         return;
     }
     // wl_display_dispatch() blocks until an event arrives, which would stall a render loop.
@@ -502,7 +506,7 @@ void WaylandPlatform::pumpEvents() {
 
     if (const int error = wl_display_get_error(display_); error != 0) {
         VNE_LOG_ERROR << "Lost the connection to the compositor: " << std::strerror(error);
-        connection_lost_ = true;
+        is_connection_lost_ = true;
         // Each window leaves windows_ as it is destroyed, so walk a copy.
         const auto windows = windows_;
         for (const auto& [surface, window] : windows) {
@@ -525,10 +529,10 @@ bool WaylandPlatform::connect(std::string& error) {
         error = "Cannot connect to a Wayland compositor. Is WAYLAND_DISPLAY set?";
         return false;
     }
-    connection_lost_ = false;
+    is_connection_lost_ = false;
     xkb_context_ = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     registry_ = wl_display_get_registry(display_);
-    wl_registry_add_listener(registry_, &WaylandPlatformListeners::kRegistry, this);
+    wl_registry_add_listener(registry_, &WaylandPlatformListeners::s_registry_listener, this);
 
     // The first roundtrip lists the globals, the second delivers what they announce about themselves.
     if (!xkb_context_ || wl_display_roundtrip(display_) < 0 || wl_display_roundtrip(display_) < 0) {
@@ -765,7 +769,7 @@ std::vector<MonitorInfo> WaylandPlatform::monitors() const {
         info.bounds = {{output->x, output->y}, {static_cast<uint32_t>(width), static_cast<uint32_t>(height)}};
         info.work_area = info.bounds;
         info.dpi_scale = static_cast<float>(output->scale);
-        info.refresh_rate_hz = static_cast<uint32_t>(std::lround(output->refresh_millihertz / 1000.0));
+        info.refresh_rate_hz = static_cast<uint32_t>(std::lround(output->refresh_millihertz / kMillihertzPerHertz));
         info.is_primary = result.empty();  // Wayland names none
         result.push_back(std::move(info));
     }

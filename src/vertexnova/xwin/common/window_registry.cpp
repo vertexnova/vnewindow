@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <utility>
 
 namespace vne::xwin {
 namespace {
@@ -37,8 +38,8 @@ WindowRegistry::~WindowRegistry() {
 // -------------------------------------------------------------------------------------------------
 
 bool WindowRegistry::connect(std::string& error) {
-    connected_ = platform_->connect(error);
-    return connected_;
+    is_connected_ = platform_->connect(error);
+    return is_connected_;
 }
 
 void WindowRegistry::shutdown() {
@@ -49,21 +50,21 @@ void WindowRegistry::shutdown() {
     if (dispatch_depth_ > 0) {
         // Called from inside a callback: close the windows now, disconnect once the pump returns.
         destroyAllWindows();
-        shutdown_requested_ = true;
+        is_shutdown_requested_ = true;
         return;
     }
     teardown();
 }
 
 void WindowRegistry::teardown() {
-    if (!connected_) {
+    if (!is_connected_) {
         return;
     }
     destroyAllWindows();
     destroyDeferred();
     platform_->disconnect();
-    connected_ = false;
-    shutdown_requested_ = false;
+    is_connected_ = false;
+    is_shutdown_requested_ = false;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -84,14 +85,14 @@ std::shared_ptr<Window> WindowRegistry::openWindow(const WindowDescriptor& descr
     }
 
     auto controller = std::make_unique<WindowController>(*this, platform_->api(), capabilities, descriptor);
-    WindowController& state = *controller;
     const std::shared_ptr<Window> window(new Window(std::move(controller)));
+    WindowController& created = WindowController::from(*window);
 
     std::string error;
-    if (!state.create(platform_->createWindow(state), error)) {
+    if (!created.create(platform_->createWindow(created), error)) {
         setLastError(error.empty() ? std::string("The window system could not create the window.") : error);
         VNE_LOG_ERROR << "vne::xwin: openWindow failed: " << error;
-        state.detach();
+        created.detach();
         return nullptr;
     }
     windows_.push_back(window);
@@ -183,22 +184,22 @@ void WindowRegistry::onWindowFocusChanged(const WindowController& window, bool f
 
 void WindowRegistry::pumpEvents() {
     checkThread("WindowManager::processEvents");
-    if (dispatch_depth_ > 0 || !connected_) {
+    if (dispatch_depth_ > 0 || !is_connected_) {
         return;  // no re-entry from a callback
     }
     destroyDeferred();
-    if (!shutdown_requested_) {
-        const DispatchScope busy(dispatch_depth_);
+    if (!is_shutdown_requested_) {
+        const DispatchScope scope(dispatch_depth_);
         platform_->pumpEvents();
     }
     destroyDeferred();
-    if (shutdown_requested_) {
+    if (is_shutdown_requested_) {
         teardown();
     }
 }
 
 void WindowRegistry::invokeCallback(const std::function<void()>& callback) {
-    const DispatchScope busy(dispatch_depth_);
+    const DispatchScope scope(dispatch_depth_);
     callback();
 }
 
