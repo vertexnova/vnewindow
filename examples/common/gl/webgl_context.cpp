@@ -15,6 +15,8 @@
 
 #include "common/logging_guard.h"
 
+#include "vertexnova/xwin/wasm_canvas_transfer.h"
+
 #include <emscripten/html5.h>
 
 #include <utility>
@@ -24,6 +26,7 @@ namespace vne::xwin::examples {
 struct GlContext::Impl {
     std::shared_ptr<vne::xwin::Window> window;
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
+    vne::xwin::WindowSize canvas_size;  ///< Only kept once a worker owns the canvas
 
     Impl() = default;
     Impl(const Impl&) = delete;
@@ -72,7 +75,20 @@ std::unique_ptr<GlContext> GlContext::create(std::shared_ptr<vne::xwin::Window> 
 }
 
 bool GlContext::makeCurrent() {
-    return emscripten_webgl_make_context_current(impl_->context) == EMSCRIPTEN_RESULT_SUCCESS;
+    if (emscripten_webgl_make_context_current(impl_->context) != EMSCRIPTEN_RESULT_SUCCESS) {
+        return false;
+    }
+    if (vne::xwin::canvasControlTransferred()) {
+        // The window may no longer size a canvas that a worker owns; only that worker can.
+        const vne::xwin::WindowSize size = impl_->window->getFramebufferSize();
+        if (size != impl_->canvas_size && size.width > 0U && size.height > 0U) {
+            emscripten_set_canvas_element_size(impl_->window->getNativeHandle().canvas_id,
+                                               static_cast<int>(size.width),
+                                               static_cast<int>(size.height));
+            impl_->canvas_size = size;
+        }
+    }
+    return true;
 }
 
 void GlContext::swapBuffers() {

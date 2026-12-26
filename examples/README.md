@@ -105,14 +105,14 @@ touches them.
 | `03` | `A` `Z` `C` `T` `L`, arrows, `+` `-`, `S` | On top, resizable, cursor, title, limits, move and resize work; `S` matches what you see |
 | `04` | `N` twice; click each; `F`; `C` on a child; close the main window | Events carry the right window id; only the focused child closes; closing main ends the app |
 | `05` | `L`, `1`..`9`, `B`, `W` | Each monitor listed; window covers the chosen one and returns |
-| `06` | `C`, paste in a text editor; copy there, `V` | Text crosses applications (not on Wayland); the window title shows it |
+| `06` | `C`, paste in a text editor; copy there, `V` (in a browser `Ctrl+V` or `Cmd+V`) | Text crosses applications and browser windows (not on Wayland); the window title shows it |
 | `07` | Resize, move to another display, `H` | Framebuffer size and scale match the display |
 | `08` | Drag, scroll, resize, `V`, the `03` keys | White frame stays on the window edge; cross stays under the pointer; `V` changes the frame time |
 | `09` | Move over each view, scroll, drag the top-left one, `1`..`4`, `0`, resize | Views keep their places and aspect; the frame and cross follow the pointer |
 | `10` | `N` twice; `C` on a child; minimize one | Others keep rendering |
 | `11` | `Up`, `Down` | Desktop visible through the background |
 | `12` | `I` | The title says orange, green, blue (on Linux the window turns that color too); the title bar or taskbar shows a disc of that color (not on macOS, Wayland or GNOME) |
-| `13` | Copy a word first, start, do not touch anything | The last line reports 0 failed; on Wayland the minimize steps are skipped |
+| `13` | Copy a word first, start, do not touch anything | The last line reports 0 failed; minimize is skipped on Wayland, fullscreen in a browser |
 | `14` | `1` to `6`; `C` or the title bar closes a window | Each window behaves as its title says. Known issue: on GNOME with X11, `4` opens at normal size |
 | `15` | Drag, resize; `S`, then click and resize; close while slow | White frame stays on the window edge; clicks are logged at once and the event loop gap stays short; clean exit |
 

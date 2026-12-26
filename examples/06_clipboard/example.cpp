@@ -14,6 +14,9 @@
  *
  * Out: press C here, then paste in a text editor.
  * In:  copy some text in a text editor, then press V here. The window title shows it.
+ *
+ * In a browser the page only sees what is pasted into it, so press Ctrl+V (Cmd+V on macOS) there.
+ * Copying out works with C; if the browser refuses, press Ctrl+C (Cmd+C) after it.
  */
 
 #include "common/example_base.h"
@@ -38,6 +41,9 @@ class ClipboardExample final : public vne::xwin::examples::ExampleBase {
         }
         VNE_LOG_INFO << "Copy out: press C in this window, then paste in a text editor.";
         VNE_LOG_INFO << "Paste in: copy text in a text editor, then press V in this window.";
+        if (window.getWindowAPI() == vne::xwin::WindowAPI::eWasmWindow) {
+            VNE_LOG_INFO << "In a browser, paste with Ctrl+V (Cmd+V on macOS): the page sees only what is pasted.";
+        }
         VNE_LOG_INFO << "The window title shows the text. ESC quits.";
         return true;
     }

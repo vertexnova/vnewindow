@@ -206,6 +206,11 @@ EM_BOOL WasmNativeWindow::fullscreenCallback(int /*event_type*/,
     if (window == nullptr || event == nullptr || static_cast<bool>(event->isFullscreen) == window->is_fullscreen_) {
         return EM_FALSE;
     }
+    if (event->isFullscreen && window->requested_mode_ == WindowMode::eWindowed) {
+        // A deferred request went through after the program had asked for a window again.
+        emscripten_exit_fullscreen();
+        return EM_TRUE;
+    }
     window->is_fullscreen_ = event->isFullscreen;
     if (window->is_fullscreen_) {
         window->controller_.notifyMode(window->requested_mode_ == WindowMode::eBorderless ? WindowMode::eBorderless

@@ -13,8 +13,8 @@
  * 13_window_resize - Resizes the window in every way and checks the result, without a user.
  *
  * Runs one step after another on the real window system and logs PASS, FAIL or SKIP for each. SKIP
- * means that the backend lacks the feature: WindowCapabilities says so, or, for minimize on Wayland,
- * the window could not be brought back without the user. Leave mouse and keyboard alone
+ * means that the backend lacks the feature: WindowCapabilities says so, or it needs the user, as
+ * minimize on Wayland and fullscreen in a browser do. Leave mouse and keyboard alone
  * while it runs; the window closes by itself after a few seconds.
  *
  * The window system answers later and through events, so every check is repeated until it holds or
@@ -150,15 +150,17 @@ class WindowResizeExample final : public vne::xwin::examples::ExampleBase {
                           caps.maximize,
                           [this] { window_->restore(); },
                           [this] { return isWindowedAgain(); }});
+        // A browser grants fullscreen only during a click or key press, so it cannot happen here.
+        const bool can_fullscreen = caps.fullscreen && window_->getWindowAPI() != vne::xwin::WindowAPI::eWasmWindow;
         steps_.push_back({"fullscreen",
-                          caps.fullscreen,
+                          can_fullscreen,
                           [this] {
                               before_ = window_->getSize();
                               window_->setFullscreen(true);
                           },
                           [this] { return window_->isFullscreen() && coversMonitor(); }});
         steps_.push_back({"windowed from fullscreen",
-                          caps.fullscreen,
+                          can_fullscreen,
                           [this] { window_->setFullscreen(false); },
                           [this] { return isWindowedAgain(); }});
         // On Wayland only the user brings a minimized window back, so the steps after it would fail.
