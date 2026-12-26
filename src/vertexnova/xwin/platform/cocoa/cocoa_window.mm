@@ -18,7 +18,6 @@
 #import <Cocoa/Cocoa.h>
 
 #include <algorithm>
-#include <cfloat>
 
 namespace {
 
@@ -713,8 +712,8 @@ void CocoaNativeWindow::setLimits(const WindowLimits& limits) {
     NSWindow* window = windowOf(ns_window_);
     window.contentMinSize =
         limits.has_min_size ? NSMakeSize(limits.min_size.width, limits.min_size.height) : NSMakeSize(0.0, 0.0);
-    window.contentMaxSize =
-        limits.has_max_size ? NSMakeSize(limits.max_size.width, limits.max_size.height) : NSMakeSize(FLT_MAX, FLT_MAX);
+    window.contentMaxSize = limits.has_max_size ? NSMakeSize(limits.max_size.width, limits.max_size.height)
+                                                : NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
     // AppKit only enforces limits on the user's resizing.
     WindowSize size = controller_.size();
     if (limits.has_min_size) {
