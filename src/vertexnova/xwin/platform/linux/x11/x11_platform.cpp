@@ -16,8 +16,6 @@
 
 #include "common/window_controller.h"
 
-#include <vertexnova/logging/logging.h>
-
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
@@ -44,7 +42,6 @@
 
 namespace vne::xwin {
 namespace {
-CREATE_VNE_LOGGER_CATEGORY("vne.xwin.x11");
 
 constexpr float kDefaultDpi = 96.0F;
 constexpr long kMaxPropertyLength = 0x1FFFFFFFL;
