@@ -235,7 +235,7 @@ jobs:
       enable_coverage:           false
       warnings_as_errors:        true
       extra_cmake_flags:         "-DVNE_XWIN_ENABLE_WAYLAND=ON -DENABLE_IPO=OFF"
-      linux_extra_apt_packages: "pkg-config libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev"
+      linux_extra_apt_packages: "pkg-config libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev weston"
     secrets: inherit
 
   build-macos:
@@ -286,7 +286,7 @@ jobs:
     secrets: inherit
 
   build-web:
-    name: "Build / Web (Emscripten)"
+    name: "Build+Test / Web (Emscripten)"
     needs: [detect-release, pre-checks-gate]
     if: needs.pre-checks-gate.result == 'success' && needs.detect-release.outputs.is_release != 'true'
     runs-on: ubuntu-latest
@@ -306,16 +306,21 @@ jobs:
 
       - name: Configure CMake (Emscripten)
         run: |
-          cmake -B build/shared/Release -S . \
+          cmake -B build/static/Release -S . \
             -DCMAKE_TOOLCHAIN_FILE="$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake" \
             -DCMAKE_BUILD_TYPE=Release \
             -DVNE_XWIN_CI=ON \
-            -DVNE_XWIN_LIB_TYPE=shared \
-            -DVNE_XWIN_TESTS=OFF \
+            -DVNE_XWIN_LIB_TYPE=static \
+            -DVNE_XWIN_TESTS=ON \
+            -DVNE_XWIN_TEST_BROWSER="$(command -v google-chrome)" \
             -DENABLE_IPO=OFF
 
       - name: Build
-        run: cmake --build build/shared/Release --parallel
+        run: cmake --build build/static/Release --parallel
+
+      # Unit tests run under Node.js; vnexwin_wasm_tests runs in the runner's own headless Chrome.
+      - name: Test
+        run: ctest --test-dir build/static/Release --output-on-failure
 
   build-ios:
     name: "Build / iOS"

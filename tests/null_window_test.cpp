@@ -3,42 +3,34 @@
  * Licensed under the Apache License, Version 2.0 (the "License")
  *
  * Author:    Ajeet Singh Yadav
- * Created:   April 2026
+ * Created:   December 2026
  *
  * Autodoc:   yes
- * Tests for src/vertexnova/xwin/platform/null/null_window.cpp (via eNullWindow factory).
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/xwin/window_factory.h"
-#include "vertexnova/xwin/xwin_types.h"
-
-#include <memory>
+#include "common/null_backend.h"
 
 #include <gtest/gtest.h>
 
-using vne::xwin::WindowAPI;
-using vne::xwin::WindowFactory;
-using vne::xwin::WindowMode;
-
+namespace vne::xwin::test {
 namespace {
 
-std::shared_ptr<vne::xwin::WindowManager> MakeNullManager() {
-    auto mgr = WindowFactory::createWindowManager(WindowAPI::eNullWindow);
-    EXPECT_NE(mgr, nullptr);
-    return mgr;
-}
+using vne::events::EventType;
 
-}  // namespace
+class NullNativeWindowTest : public NullBackendTest {
+   protected:
+    void SetUp() override {
+        ASSERT_NO_FATAL_FAILURE(NullBackendTest::SetUp());
+        window_ = manager_->openWindow("test", 100U, 50U);
+        ASSERT_NE(window_, nullptr);
+    }
 
-class NullWindowTest : public ::testing::Test {};
+    std::shared_ptr<Window> window_;
+};
 
-TEST_F(NullWindowTest, NativeHandleFieldsAreDefaulted) {
-    auto mgr = MakeNullManager();
-    ASSERT_NE(mgr, nullptr);
-    auto w = mgr->openWindow("test", 64, 48);
-    ASSERT_NE(w, nullptr);
-    const auto handle = w->getNativeHandle();
+TEST_F(NullNativeWindowTest, NativeHandleFieldsAreDefaulted) {
+    const NativeWindowHandle handle = window_->getNativeHandle();
     EXPECT_EQ(handle.api, WindowAPI::eNullWindow);
     EXPECT_EQ(handle.hwnd, nullptr);
     EXPECT_EQ(handle.ns_view, nullptr);
@@ -54,83 +46,41 @@ TEST_F(NullWindowTest, NativeHandleFieldsAreDefaulted) {
     EXPECT_EQ(handle.canvas_id, nullptr);
     EXPECT_EQ(handle.x11_window_id, 0U);
     EXPECT_EQ(handle.xcb_window_id, 0U);
-    w->close();
-    mgr->shutdown();
 }
 
-TEST_F(NullWindowTest, CreatePollResizeClose) {
-    auto mgr = MakeNullManager();
-    ASSERT_NE(mgr, nullptr);
-    auto w = mgr->openWindow("life", 128, 96);
-    ASSERT_NE(w, nullptr);
-    w->resize(200, 100);
-    EXPECT_EQ(w->getWidth(), 200U);
-    EXPECT_EQ(w->getHeight(), 100U);
-    w->close();
-    EXPECT_FALSE(w->isOpen());
-    mgr->shutdown();
+TEST_F(NullNativeWindowTest, FramebufferMatchesTheWindowSize) {
+    EXPECT_FLOAT_EQ(window_->getDpiScale(), 1.0F);
+    EXPECT_EQ(window_->getSize(), (WindowSize{100U, 50U}));
+    EXPECT_EQ(window_->getFramebufferSize(), (WindowSize{100U, 50U}));
+
+    window_->resize(200U, 40U);
+
+    EXPECT_EQ(window_->getSize(), (WindowSize{200U, 40U}));
+    EXPECT_EQ(window_->getFramebufferSize(), (WindowSize{200U, 40U}));
 }
 
-TEST_F(NullWindowTest, SetModeAndFullscreen) {
-    auto mgr = MakeNullManager();
-    ASSERT_NE(mgr, nullptr);
-    auto w = mgr->openWindow("mode", 100, 80);
-    ASSERT_NE(w, nullptr);
-    EXPECT_EQ(w->getWindowMode(), WindowMode::eWindowed);
-
-    w->setWindowMode(WindowMode::eFullscreen);
-    EXPECT_EQ(w->getWindowMode(), WindowMode::eFullscreen);
-    w->setFullscreen(true);
-    EXPECT_TRUE(w->isFullscreen());
-
-    w->setWindowMode(WindowMode::eBorderless);
-    EXPECT_EQ(w->getWindowMode(), WindowMode::eBorderless);
-
-    w->setWindowMode(WindowMode::eWindowed);
-    w->setFullscreen(false);
-    EXPECT_EQ(w->getWindowMode(), WindowMode::eWindowed);
-    EXPECT_FALSE(w->isFullscreen());
-
-    w->close();
-    mgr->shutdown();
+TEST_F(NullNativeWindowTest, EveryModeIsReportedBack) {
+    EXPECT_EQ(window_->getWindowMode(), WindowMode::eWindowed);
+    for (const WindowMode mode :
+         {WindowMode::eFullscreen, WindowMode::eBorderless, WindowMode::eMaximized, WindowMode::eWindowed}) {
+        window_->setWindowMode(mode);
+        EXPECT_EQ(window_->getWindowMode(), mode);
+        EXPECT_EQ(window_->isFullscreen(), mode == WindowMode::eFullscreen);
+    }
 }
 
-TEST_F(NullWindowTest, MinimizeMaximizeRestoreNoop) {
-    auto mgr = MakeNullManager();
-    ASSERT_NE(mgr, nullptr);
-    auto w = mgr->openWindow("mmr", 32, 32);
-    ASSERT_NE(w, nullptr);
-    w->minimize();
-    w->maximize();
-    w->restore();
-    w->close();
-    mgr->shutdown();
+TEST_F(NullNativeWindowTest, MinimizeAndRestoreAreReportedBack) {
+    window_->minimize();
+    EXPECT_TRUE(window_->isMinimized());
+    window_->restore();
+    EXPECT_FALSE(window_->isMinimized());
+    EXPECT_EQ(recorder_.types(), (std::vector<EventType>{EventType::eWindowMinimize, EventType::eWindowRestore}));
 }
 
-TEST_F(NullWindowTest, DpiAndFramebufferDefaults) {
-    auto mgr = MakeNullManager();
-    ASSERT_NE(mgr, nullptr);
-    auto w = mgr->openWindow("dpi", 100, 50);
-    ASSERT_NE(w, nullptr);
-    EXPECT_FLOAT_EQ(w->getDpiScale(), 1.0F);
-    EXPECT_EQ(w->getWidth(), 100U);
-    EXPECT_EQ(w->getHeight(), 50U);
-    EXPECT_EQ(w->getFramebufferWidth(), 100U);
-    EXPECT_EQ(w->getFramebufferHeight(), 50U);
-
-    w->resize(200, 40);
-    EXPECT_EQ(w->getFramebufferWidth(), 200U);
-    EXPECT_EQ(w->getFramebufferHeight(), 40U);
-
-    w->close();
-    mgr->shutdown();
+TEST_F(NullNativeWindowTest, MoveIsReportedBack) {
+    window_->setPosition(-5, 12);
+    EXPECT_EQ(window_->getPosition(), (WindowPosition{-5, 12}));
 }
 
-TEST_F(NullWindowTest, ClipboardRoundTrip) {
-    auto mgr = MakeNullManager();
-    ASSERT_NE(mgr, nullptr);
-    EXPECT_TRUE(mgr->getClipboardText().empty());
-    mgr->setClipboardText("hello");
-    EXPECT_EQ(mgr->getClipboardText(), "hello");
-    mgr->shutdown();
-}
+}  // namespace
+}  // namespace vne::xwin::test

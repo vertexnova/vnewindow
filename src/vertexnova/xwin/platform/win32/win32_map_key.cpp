@@ -80,8 +80,8 @@ KeyCode mapWin32Key(WPARAM vk, LPARAM lParam) {
             return KeyCode::eTab;
         case VK_CLEAR:
             return KeyCode::eUnknown;
-        case VK_RETURN:
-            return KeyCode::eEnter;
+        case VK_RETURN:  // the keypad Enter is the extended one
+            return ext ? KeyCode::eKpEnter : KeyCode::eEnter;
         case VK_PAUSE:
             return KeyCode::ePause;
         case VK_CAPITAL:
@@ -219,10 +219,10 @@ MouseButton mapWin32MouseButtonFromMessage(UINT msg, WPARAM wParam) {
             if (x == XBUTTON2) {
                 return MouseButton::eButton4;
             }
-            return MouseButton::eLeft;
+            return MouseButton::eUnknown;
         }
         default:
-            return MouseButton::eLeft;
+            return MouseButton::eUnknown;
     }
 }
 

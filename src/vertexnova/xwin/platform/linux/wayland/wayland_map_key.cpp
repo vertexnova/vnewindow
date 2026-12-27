@@ -68,7 +68,8 @@ KeyCode mapWaylandKeysym(uint32_t sym) {
         case XKB_KEY_grave:         return KeyCode::eGraveAccent;
         case XKB_KEY_BackSpace:     return KeyCode::eBackspace;
         case XKB_KEY_Tab:           return KeyCode::eTab;
-        case XKB_KEY_Return:        return KeyCode::eEnter;
+        case XKB_KEY_Return:
+        case XKB_KEY_Linefeed:      return KeyCode::eEnter;
         case XKB_KEY_Pause:         return KeyCode::ePause;
         case XKB_KEY_Scroll_Lock:   return KeyCode::eScrollLock;
         case XKB_KEY_Escape:        return KeyCode::eEscape;
@@ -83,7 +84,8 @@ KeyCode mapWaylandKeysym(uint32_t sym) {
         case XKB_KEY_Right:         return KeyCode::eRight;
         case XKB_KEY_Down:          return KeyCode::eDown;
         case XKB_KEY_Num_Lock:      return KeyCode::eNumLock;
-        case XKB_KEY_Print:         return KeyCode::ePrintScreen;
+        case XKB_KEY_Print:
+        case XKB_KEY_Sys_Req:       return KeyCode::ePrintScreen;
         case XKB_KEY_Caps_Lock:     return KeyCode::eCapsLock;
         case XKB_KEY_Shift_L:       return KeyCode::eLeftShift;
         case XKB_KEY_Shift_R:       return KeyCode::eRightShift;
@@ -93,8 +95,10 @@ KeyCode mapWaylandKeysym(uint32_t sym) {
         case XKB_KEY_Meta_L:        return KeyCode::eLeftAlt;
         case XKB_KEY_Alt_R:
         case XKB_KEY_Meta_R:        return KeyCode::eRightAlt;
-        case XKB_KEY_Super_L:       return KeyCode::eLeftSuper;
-        case XKB_KEY_Super_R:       return KeyCode::eRightSuper;
+        case XKB_KEY_Super_L:
+        case XKB_KEY_Hyper_L:       return KeyCode::eLeftSuper;
+        case XKB_KEY_Super_R:
+        case XKB_KEY_Hyper_R:       return KeyCode::eRightSuper;
         case XKB_KEY_Menu:          return KeyCode::eMenu;
         case XKB_KEY_KP_0:          return KeyCode::eKp0;
         case XKB_KEY_KP_1:          return KeyCode::eKp1;

@@ -176,7 +176,7 @@ KeyCode mapX11Keysym(KeySym sym) {
             break;
     }
 
-    if (sym >= XK_F1 && sym <= XK_F24) {
+    if (sym >= XK_F1 && sym <= XK_F25) {
         return static_cast<KeyCode>(static_cast<int>(KeyCode::eF1) + static_cast<int>(sym - XK_F1));
     }
 
