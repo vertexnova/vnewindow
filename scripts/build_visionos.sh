@@ -24,7 +24,8 @@
 #   -device                    Build for visionOS device
 #   -deployment-target <ver>  visionOS deployment target (default: 1.0)
 #   --with-tests               Enable VNE_XWIN_TESTS=ON
-#   --with-examples            Enable VNE_XWIN_EXAMPLES=ON
+#   --with-examples            Build examples (default)
+#   --no-examples              Skip examples
 #   -h|--help                  Print help
 #==============================================================================
 
@@ -59,7 +60,7 @@ set -- "${ARGS[@]}"
 
 usage() {
     echo "Usage: $0 [-t <build_type>] [-a <action>] [-l <lib_type>] [-clean] [-j <jobs>] \\"
-    echo "          [-xcode] [-xcode-only] [-simulator|-device] [-deployment-target <version>] [--with-tests] [--with-examples]"
+    echo "          [-xcode] [-xcode-only] [-simulator|-device] [-deployment-target <version>] [--with-tests] [--with-examples] [--no-examples]"
     echo ""
     echo "Options:"
     echo "  -t <build_type>    Debug|Release|RelWithDebInfo|MinSizeRel (default: Debug)"
@@ -72,7 +73,8 @@ usage() {
     echo "  -device            Build for visionOS device"
     echo "  -deployment-target visionOS deployment target (default: 1.0; X.Y)"
     echo "  --with-tests       Enable VNE_XWIN_TESTS=ON"
-    echo "  --with-examples    Enable VNE_XWIN_EXAMPLES=ON"
+    echo "  --with-examples    Build examples (default)"
+    echo "  --no-examples      Skip examples"
     echo ""
     exit 1
 }
@@ -86,7 +88,7 @@ XCODE_ONLY=false
 GENERATE_XCODE=false
 VISIONOS_DEPLOYMENT_TARGET="1.0"
 WITH_TESTS=false
-WITH_EXAMPLES=false
+WITH_EXAMPLES=true
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -133,6 +135,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --with-examples)
             WITH_EXAMPLES=true
+            shift
+            ;;
+        --no-examples)
+            WITH_EXAMPLES=false
             shift
             ;;
         -h|--help)

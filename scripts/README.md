@@ -52,7 +52,7 @@ Build scripts for macOS, iOS, Linux, and Windows.
 #   ./scripts/run_visionos_simulator.sh <path-to-.app>
 ```
 
-**Options:** `-t` build type, `-a` action, `-l` lib type (`static|shared`), `-simulator|-device`, `-deployment-target`, `--with-tests`, `--with-examples`, `-xcode`, `-xcode-only`, `-j` jobs, `-clean`, `-h`
+**Options:** `-t` build type, `-a` action, `-l` lib type (`static|shared`), `-simulator|-device`, `-deployment-target`, `--with-tests`, `--with-examples` (default), `--no-examples`, `-xcode`, `-xcode-only`, `-j` jobs, `-clean`, `-h`
 
 ### Windows
 
