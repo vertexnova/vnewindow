@@ -68,6 +68,7 @@ class EaglContext final : public IGlContext {
     /** @return False with the reason logged. */
     [[nodiscard]] bool initialize();
 
+    [[nodiscard]] bool bind() override;
     [[nodiscard]] bool makeCurrent() override;
     void swapBuffers() override;
     bool setVSync(bool is_enabled) override;
@@ -131,8 +132,18 @@ bool EaglContext::initialize() {
     return true;
 }
 
-bool EaglContext::makeCurrent() {
+bool EaglContext::bind() {
     if (context_ == nil || ![EAGLContext setCurrentContext:context_]) {
+        return false;
+    }
+    if (framebuffer_ != 0U) {
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    }
+    return true;
+}
+
+bool EaglContext::makeCurrent() {
+    if (!bind()) {
         return false;
     }
     if (window_->getFramebufferSize() != bound_size_ && !rebuildBuffers()) {

@@ -60,6 +60,7 @@ class CocoaGlContext final : public IGlContext {
     /** @return False with the reason logged. */
     [[nodiscard]] bool initialize();
 
+    [[nodiscard]] bool bind() override;
     [[nodiscard]] bool makeCurrent() override;
     void swapBuffers() override;
     bool setVSync(bool is_enabled) override;
@@ -131,6 +132,23 @@ bool CocoaGlContext::initialize() {
     return true;
 }
 
+bool CocoaGlContext::bind() {
+    if (context_ == nil) {
+        return false;
+    }
+    if ([context_ view] == nil && !bindView()) {
+        VNE_LOG_ERROR << "[Cocoa GL] the NSView is not in a window yet";
+        return false;
+    }
+    if ([NSOpenGLContext currentContext] != context_) {
+        releaseCurrent();
+        CGLLockContext(static_cast<CGLContextObj>([context_ CGLContextObj]));
+        is_locked_ = true;
+        [context_ makeCurrentContext];
+    }
+    return [NSOpenGLContext currentContext] == context_;
+}
+
 bool CocoaGlContext::makeCurrent() {
     if (context_ == nil) {
         return false;
@@ -148,14 +166,7 @@ bool CocoaGlContext::makeCurrent() {
         apple::runOnMainThreadSync([context] { [context update]; });
         bound_size_ = size;
     }
-
-    if ([NSOpenGLContext currentContext] != context_) {
-        releaseCurrent();
-        CGLLockContext(static_cast<CGLContextObj>([context_ CGLContextObj]));
-        is_locked_ = true;
-        [context_ makeCurrentContext];
-    }
-    return [NSOpenGLContext currentContext] == context_;
+    return bind();
 }
 
 void CocoaGlContext::swapBuffers() {

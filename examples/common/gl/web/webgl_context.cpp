@@ -41,6 +41,7 @@ class WebGlContext final : public IGlContext {
     /** @return False with the reason logged. */
     [[nodiscard]] bool initialize();
 
+    [[nodiscard]] bool bind() override;
     [[nodiscard]] bool makeCurrent() override;
     void swapBuffers() override {}
     bool setVSync(bool /*is_enabled*/) override { return false; }
@@ -81,8 +82,12 @@ bool WebGlContext::initialize() {
     return true;
 }
 
+bool WebGlContext::bind() {
+    return emscripten_webgl_make_context_current(context_) == EMSCRIPTEN_RESULT_SUCCESS;
+}
+
 bool WebGlContext::makeCurrent() {
-    if (emscripten_webgl_make_context_current(context_) != EMSCRIPTEN_RESULT_SUCCESS) {
+    if (!bind()) {
         return false;
     }
     if (canvasControlTransferred()) {

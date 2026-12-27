@@ -52,9 +52,16 @@ class IGlContext {
     IGlContext& operator=(IGlContext&&) = delete;
 
     /**
+     * @brief Binds the context to the calling thread. Does not resize the drawable.
+     * @return False when the context cannot be bound.
+     */
+    [[nodiscard]] virtual bool bind() = 0;
+
+    /**
      * @brief Binds the context to the calling thread, and resizes its drawable when the window's
      *        framebuffer size changed.
-     * @return False when the context cannot be bound; draw nothing then.
+     * @return False when the context cannot be bound or the drawable cannot be resized; draw
+     *         nothing then.
      */
     [[nodiscard]] virtual bool makeCurrent() = 0;
 

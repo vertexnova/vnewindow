@@ -151,6 +151,7 @@ class EglContext final : public IGlContext {
     /** @return False with the reason logged. */
     [[nodiscard]] bool initialize();
 
+    [[nodiscard]] bool bind() override;
     [[nodiscard]] bool makeCurrent() override;
     void swapBuffers() override;
     bool setVSync(bool is_enabled) override;
@@ -230,9 +231,13 @@ bool EglContext::createContext(EGLConfig config) {
     return true;
 }
 
+bool EglContext::bind() {
+    return eglMakeCurrent(display_->handle(), surface_, surface_, context_) == EGL_TRUE;
+}
+
 bool EglContext::makeCurrent() {
     window_surface_->followFramebufferSize(window_->getFramebufferSize());
-    return eglMakeCurrent(display_->handle(), surface_, surface_, context_) == EGL_TRUE;
+    return bind();
 }
 
 void EglContext::swapBuffers() {

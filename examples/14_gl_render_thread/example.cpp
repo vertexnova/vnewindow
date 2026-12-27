@@ -51,6 +51,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -86,7 +87,8 @@ struct Scene {
     std::optional<examples::CubeFrame::Point> pointer;  ///< In window units
     bool is_dragging{false};
     bool is_shown{true};    ///< isVisible() and isMinimized() may only be asked on the main thread
-    bool is_paused{false};  ///< The application is not active; draw nothing
+    bool is_paused{false};           ///< The application is not active; draw nothing
+    std::uint64_t pause_request{0};  ///< Which onPause() asked for this pause
     bool is_slow{false};
     bool is_vsync_on{true};
 };
@@ -190,13 +192,17 @@ class GlRenderThreadExample final : public examples::IExample {
         if (!render_thread_.joinable()) {
             return;
         }
+        std::uint64_t request = 0;
         {
             const std::lock_guard<std::mutex> lock(mutex_);
             scene_.is_paused = true;
+            request = ++pause_request_;
+            scene_.pause_request = request;
         }
         // The frame in flight completes first; then the render thread finishes the GPU work.
-        examples::waitForRenderThread([this] {
-            return is_render_paused_.load(std::memory_order_acquire)
+        // An acknowledgement counts only for the pause request that produced it.
+        examples::waitForRenderThread([this, request] {
+            return acknowledged_pause_.load(std::memory_order_acquire) == request
                    || has_render_finished_.load(std::memory_order_acquire);
         });
         VNE_LOG_INFO << "[main] paused; the render thread has finished its GPU work";
@@ -206,8 +212,6 @@ class GlRenderThreadExample final : public examples::IExample {
     void onResume() override {
         const std::lock_guard<std::mutex> lock(mutex_);
         scene_.is_paused = false;
-        // Cleared here, so the next pause waits for a new acknowledgement.
-        is_render_paused_.store(false, std::memory_order_release);
         VNE_LOG_INFO << "[main] resumed";
     }
 
@@ -342,9 +346,9 @@ class GlRenderThreadExample final : public examples::IExample {
         const float seconds = std::chrono::duration<float>(now - state.last).count();
         state.last = now;
         if (scene.is_paused) {
-            if (!is_render_paused_.load(std::memory_order_acquire)) {
-                state.view->finish();
-                is_render_paused_.store(true, std::memory_order_release);
+            if (acknowledged_pause_.load(std::memory_order_acquire) != scene.pause_request
+                && state.view->finish()) {
+                acknowledged_pause_.store(scene.pause_request, std::memory_order_release);
             }
             return false;
         }
@@ -386,8 +390,9 @@ class GlRenderThreadExample final : public examples::IExample {
     Scene scene_;  ///< Guarded by mutex_
     std::atomic<bool> should_quit_{false};
     std::atomic<bool> has_failed_{false};
-    std::atomic<bool> is_render_paused_{false};     ///< The render thread saw the pause and finished its GPU work
-    std::atomic<bool> has_render_finished_{false};  ///< The render thread has torn its GL state down
+    std::uint64_t pause_request_{0};                   ///< Incremented by onPause(); guarded by mutex_
+    std::atomic<std::uint64_t> acknowledged_pause_{0};  ///< Pause request whose GPU drain has finished
+    std::atomic<bool> has_render_finished_{false};      ///< The render thread has torn its GL state down
     std::unique_ptr<RenderState> render_state_;     ///< Only the render thread touches it
 #if defined(__EMSCRIPTEN__)
     pthread_t render_thread_{};

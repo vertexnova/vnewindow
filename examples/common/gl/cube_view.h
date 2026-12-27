@@ -77,7 +77,7 @@ class CubeView {
     ~CubeView() {
         // GL objects are deleted only while their context is current. When it cannot be bound,
         // destroying the context frees them instead.
-        if (renderer_ && !context_->makeCurrent()) {
+        if (renderer_ && !context_->bind()) {
             renderer_->abandonGlObjects();
         }
         renderer_.reset();
@@ -107,11 +107,16 @@ class CubeView {
         return present(window_->getFramebufferSize(), panes);
     }
 
-    /** @brief Waits until the GPU has carried out every frame drawn so far. */
-    void finish() {
-        if (context_->makeCurrent()) {
-            renderer_->finish();
+    /**
+     * @brief Waits until the GPU has carried out every frame drawn so far.
+     * @return False when the context cannot be bound, so the wait did not run.
+     */
+    [[nodiscard]] bool finish() {
+        if (!context_->bind()) {
+            return false;
         }
+        renderer_->finish();
+        return true;
     }
 
     /** @copydoc IGlContext::setVSync */
