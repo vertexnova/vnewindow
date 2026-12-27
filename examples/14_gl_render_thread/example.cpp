@@ -86,7 +86,7 @@ struct Scene {
     float pitch{0.4F};
     std::optional<examples::CubeFrame::Point> pointer;  ///< In window units
     bool is_dragging{false};
-    bool is_shown{true};    ///< isVisible() and isMinimized() may only be asked on the main thread
+    bool is_shown{true};             ///< isVisible() and isMinimized() may only be asked on the main thread
     bool is_paused{false};           ///< The application is not active; draw nothing
     std::uint64_t pause_request{0};  ///< Which onPause() asked for this pause
     bool is_slow{false};
@@ -346,8 +346,7 @@ class GlRenderThreadExample final : public examples::IExample {
         const float seconds = std::chrono::duration<float>(now - state.last).count();
         state.last = now;
         if (scene.is_paused) {
-            if (acknowledged_pause_.load(std::memory_order_acquire) != scene.pause_request
-                && state.view->finish()) {
+            if (acknowledged_pause_.load(std::memory_order_acquire) != scene.pause_request && state.view->finish()) {
                 acknowledged_pause_.store(scene.pause_request, std::memory_order_release);
             }
             return false;
@@ -390,10 +389,10 @@ class GlRenderThreadExample final : public examples::IExample {
     Scene scene_;  ///< Guarded by mutex_
     std::atomic<bool> should_quit_{false};
     std::atomic<bool> has_failed_{false};
-    std::uint64_t pause_request_{0};                   ///< Incremented by onPause(); guarded by mutex_
+    std::uint64_t pause_request_{0};                    ///< Incremented by onPause(); guarded by mutex_
     std::atomic<std::uint64_t> acknowledged_pause_{0};  ///< Pause request whose GPU drain has finished
     std::atomic<bool> has_render_finished_{false};      ///< The render thread has torn its GL state down
-    std::unique_ptr<RenderState> render_state_;     ///< Only the render thread touches it
+    std::unique_ptr<RenderState> render_state_;         ///< Only the render thread touches it
 #if defined(__EMSCRIPTEN__)
     pthread_t render_thread_{};
     bool is_rendering_{false};
