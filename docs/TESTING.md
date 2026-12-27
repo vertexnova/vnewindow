@@ -41,7 +41,8 @@ Each program can also be started directly, e.g. `vnexwin_x11_tests --gtest_filte
 
 For the web, configure with Emscripten and `-DVNE_XWIN_TESTS=ON`. The unit tests run under Node.js. Add
 `-DVNE_XWIN_TEST_BROWSER=<path to Chrome or Chromium>` to run `vnexwin_wasm_tests` in a headless browser with a
-temporary profile (`tests/web/run_in_browser.py`).
+temporary profile (`tests/web/run_in_browser.py`). The runner needs a Linux or macOS host; on Windows, leave the option
+empty and the program is only built.
 
 Or with platform scripts, e.g. `./scripts/build_macos.sh -a test`.
 

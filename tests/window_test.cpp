@@ -109,7 +109,10 @@ TEST_F(WindowTest, ShutdownClosesWindowsAndTheBackendCanConnectAgain) {
     EXPECT_FALSE(window->isOpen());
     EXPECT_FALSE(manager_->isInitialized());
 
-    ASSERT_NO_FATAL_FAILURE(connect(kBackend));
+    connect(kBackend);
+    if (IsSkipped() || HasFatalFailure()) {
+        return;
+    }
     EXPECT_NE(manager_->openWindow(hiddenWindow()), nullptr) << WindowFactory::getLastError();
 }
 

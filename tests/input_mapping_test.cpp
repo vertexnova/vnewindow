@@ -250,6 +250,9 @@ TEST(InputMappingTest, UnknownFromAHookFallsBackToTheBuiltInTable) {
 #if defined(_WIN32)
 
 TEST(InputMappingTest, Win32KeyTable) {
+    if (!isBuilt(WindowAPI::eWin32Window)) {
+        GTEST_SKIP() << "built without the Win32 backend";
+    }
     constexpr uint64_t kExtended = 1ULL << kWin32ExtShift;
     constexpr uint64_t kRightShiftScan = 0x36ULL << kWin32ScanShift;
     expectKeys(WindowAPI::eWin32Window,
@@ -276,6 +279,9 @@ TEST(InputMappingTest, Win32KeyTable) {
 }
 
 TEST(InputMappingTest, Win32ButtonTable) {
+    if (!isBuilt(WindowAPI::eWin32Window)) {
+        GTEST_SKIP() << "built without the Win32 backend";
+    }
     expectButtons(WindowAPI::eWin32Window,
                   {{packWin32Mouse(0x0201, 0), MouseButton::eLeft},
                    {packWin32Mouse(0x0204, 0), MouseButton::eRight},
@@ -296,6 +302,9 @@ TEST(InputMappingTest, Win32ButtonTable) {
 
 TEST(InputMappingTest, CocoaTables) {
     const WindowAPI api = isBuilt(WindowAPI::eCocoaWindow) ? WindowAPI::eCocoaWindow : WindowAPI::eIosUikitWindow;
+    if (!isBuilt(api)) {
+        GTEST_SKIP() << "built without the Cocoa or UIKit backend";
+    }
     expectKeys(api,
                {{0x00, KeyCode::eA},
                 {0x06, KeyCode::eZ},

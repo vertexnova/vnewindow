@@ -249,7 +249,8 @@ jobs:
         run: |
           RUNNER=()
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            RUNNER=(xvfb-run --auto-servernum)
+            # -noreset: Xvfb otherwise restarts when its last client leaves, and may refuse the next one.
+            RUNNER=(xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset")
             export VNE_XWIN_REQUIRE_BACKENDS=x11
             if command -v weston > /dev/null; then
               export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"

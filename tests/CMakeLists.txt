@@ -67,11 +67,15 @@ function(vne_xwin_add_browser_test target)
     set(VNE_XWIN_TEST_BROWSER "" CACHE STRING
         "Chrome or Chromium executable that runs vnexwin_wasm_tests (empty = build it only)")
     target_link_options(${target} PRIVATE
-        "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/web/report_to_runner.js" -sEXIT_RUNTIME=1)
+        "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/web/report_to_runner.js\"" -sEXIT_RUNTIME=1)
     set_target_properties(${target} PROPERTIES
         SUFFIX ".html"
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/report_to_runner.js")
     if(VNE_XWIN_TEST_BROWSER)
+        if(CMAKE_HOST_WIN32)
+            message(FATAL_ERROR "VNE_XWIN_TEST_BROWSER needs a Linux or macOS host: "
+                "tests/web/run_in_browser.py uses POSIX pipes and process groups. Leave it empty on Windows.")
+        endif()
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME ${target}
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/web/run_in_browser.py
@@ -93,11 +97,12 @@ function(vne_xwin_add_tests target)
     )
     target_link_libraries(${target} PRIVATE ${GTEST_LIBRARIES})
     if(IOS)
-        # iOS simulator install requires a bundle identifier for app targets.
+        # iOS simulator install requires a bundle identifier for app targets; it may not contain "_".
+        string(REPLACE "_" "-" _bundle_suffix ${target})
         set_target_properties(${target} PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_GUI_IDENTIFIER "com.vertexnova.vnewindow.${target}"
-            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.vertexnova.vnewindow.${target}"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.vertexnova.vnewindow.${_bundle_suffix}"
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.vertexnova.vnewindow.${_bundle_suffix}"
         )
     endif()
     # MSVC flags std::getenv() as unsafe (C4996), which is an error with WARNINGS_AS_ERRORS.

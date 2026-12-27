@@ -59,6 +59,21 @@ class X11NativeWindowTest : public NativeBackendTest {
         event.xclient.data.l[0] = static_cast<long>(XInternAtom(display_, "WM_DELETE_WINDOW", False));
         return event;
     }
+    /** Keycode that types a plain "a", or 0. XKeysymToKeycode also finds keys that need a modifier for it. */
+    [[nodiscard]] unsigned int keycodeOfPlainA() const {
+        int first = 0;
+        int last = 0;
+        XDisplayKeycodes(display_, &first, &last);
+        XKeyEvent event{};
+        event.display = display_;
+        for (int code = first; code <= last; ++code) {
+            event.keycode = static_cast<unsigned int>(code);
+            if (XLookupKeysym(&event, 0) == XK_a) {
+                return event.keycode;
+            }
+        }
+        return 0U;
+    }
     static XEvent button(int type, unsigned int number) {
         XEvent event{};
         event.xbutton.type = type;
@@ -99,9 +114,9 @@ TEST_F(X11NativeWindowTest, DestroyedNativeWindowClosesOurs) {
 TEST_F(X11NativeWindowTest, KeyPressBecomesKeyAndText) {
     XEvent event{};
     event.xkey.type = KeyPress;
-    event.xkey.keycode = XKeysymToKeycode(display_, XK_a);
+    event.xkey.keycode = keycodeOfPlainA();
     if (event.xkey.keycode == 0U) {
-        GTEST_SKIP() << "the keyboard layout has no Latin letter a";
+        GTEST_SKIP() << "no key of the keyboard layout types a plain a";
     }
     send(*window_, event);
     event.xkey.type = KeyRelease;
