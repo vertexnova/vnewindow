@@ -10,7 +10,7 @@
  * ----------------------------------------------------------------------
  */
 
-/** @file real_backend.h Connects to a real window system. Only for vnexwin_display_tests. */
+/** @file native_backend.h Connects to a native window system. Only for the per-backend test executables. */
 
 #include "vertexnova/xwin/window_factory.h"
 
@@ -23,7 +23,7 @@
 
 namespace vne::xwin::test {
 
-/** @brief Short name used in test names and in VNE_XWIN_REQUIRE_BACKENDS. */
+/** @brief Short name used in VNE_XWIN_REQUIRE_BACKENDS. */
 inline std::string backendName(WindowAPI api) {
     switch (api) {
         case WindowAPI::eNullWindow:
@@ -36,6 +36,8 @@ inline std::string backendName(WindowAPI api) {
             return "x11";
         case WindowAPI::eWaylandWindow:
             return "wayland";
+        case WindowAPI::eWasmWindow:
+            return "wasm";
         default:
             return "other";
     }
@@ -53,7 +55,7 @@ inline bool isBackendRequired(WindowAPI api) {
 }
 
 /** @brief Fixture base with a connected manager; skips, or fails if required, without a display. */
-class RealBackendTest : public ::testing::Test {
+class NativeBackendTest : public ::testing::Test {
    protected:
     void connect(WindowAPI api) {
         manager_ = WindowFactory::createWindowManager(api);

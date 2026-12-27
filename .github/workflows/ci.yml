@@ -286,7 +286,7 @@ jobs:
     secrets: inherit
 
   build-web:
-    name: "Build / Web (Emscripten)"
+    name: "Build+Test / Web (Emscripten)"
     needs: [detect-release, pre-checks-gate]
     if: needs.pre-checks-gate.result == 'success' && needs.detect-release.outputs.is_release != 'true'
     runs-on: ubuntu-latest
@@ -311,11 +311,16 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DVNE_XWIN_CI=ON \
             -DVNE_XWIN_LIB_TYPE=shared \
-            -DVNE_XWIN_TESTS=OFF \
+            -DVNE_XWIN_TESTS=ON \
+            -DVNE_XWIN_TEST_BROWSER="$(command -v google-chrome)" \
             -DENABLE_IPO=OFF
 
       - name: Build
         run: cmake --build build/shared/Release --parallel
+
+      # Unit tests run under Node.js; vnexwin_wasm_tests runs in the runner's own headless Chrome.
+      - name: Test
+        run: ctest --test-dir build/shared/Release --output-on-failure
 
   build-ios:
     name: "Build / iOS"

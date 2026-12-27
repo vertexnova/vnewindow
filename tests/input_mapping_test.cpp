@@ -262,6 +262,7 @@ TEST(InputMappingTest, Win32KeyTable) {
                 {0x60, KeyCode::eKp0},
                 {0x69, KeyCode::eKp9},
                 {0x0D, KeyCode::eEnter},
+                {0x0D | kExtended, KeyCode::eKpEnter},
                 {0x1B, KeyCode::eEscape},
                 {0x25, KeyCode::eLeft},
                 {0x27, KeyCode::eRight},
@@ -280,7 +281,9 @@ TEST(InputMappingTest, Win32ButtonTable) {
                    {packWin32Mouse(0x0204, 0), MouseButton::eRight},
                    {packWin32Mouse(0x0207, 0), MouseButton::eMiddle},
                    {packWin32Mouse(0x020B, 0x00010000), MouseButton::eButton3},
-                   {packWin32Mouse(0x020C, 0x00020000), MouseButton::eButton4}});
+                   {packWin32Mouse(0x020C, 0x00020000), MouseButton::eButton4},
+                   {packWin32Mouse(0x020B, 0x00040000), MouseButton::eUnknown},  // no such X button
+                   {packWin32Mouse(0x0200, 0), MouseButton::eUnknown}});         // WM_MOUSEMOVE
 }
 
 #endif

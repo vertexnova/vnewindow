@@ -9,7 +9,7 @@
  * ----------------------------------------------------------------------
  */
 
-#include "common/real_backend.h"
+#include "common/native_backend.h"
 
 #include <gtest/gtest.h>
 
@@ -18,7 +18,7 @@
 namespace vne::xwin::test {
 namespace {
 
-class X11PlatformTest : public RealBackendTest {
+class X11PlatformTest : public NativeBackendTest {
    protected:
     void SetUp() override { connect(WindowAPI::eX11Window); }
 };

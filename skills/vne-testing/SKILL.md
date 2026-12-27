@@ -2,7 +2,7 @@
 name: vne-testing
 description: >
   Conventions for writing and organizing GoogleTest tests in vnewindow
-  (unit tests, fake window system, display tests). Use this skill when
+  (unit tests, fake window system, per-backend tests). Use this skill when
   adding or changing tests, or when a behavior change needs test coverage.
 ---
 
@@ -16,21 +16,23 @@ image-comparison suite. Do not invent that layout here.
 
 ## 1. Layout
 
-Three executables, listed in `tests/CMakeLists.txt`:
+Executables, listed in `tests/CMakeLists.txt`:
 
 - `vnexwin_tests` - public API and exported classes, linked against `vnexwin`. No display.
 - `vnexwin_internal_tests` - classes the shared library hides (`WindowController`, `WindowRegistry`).
   Compiles the platform-neutral sources itself. No display.
-- `vnexwin_display_tests` - the real backends of the build, CTest label `display`.
+- `vnexwin_<backend>_tests` - one per native backend of the build (x11, wayland, win32, cocoa, wasm), CTest
+  label `display-<backend>`. Each has `window_test.cpp` plus the files of that backend.
 
 Shared helpers live in `tests/common/`: `event_recorder.h`, `fake_platform.h`, `null_backend.h`,
-`real_backend.h`. Do not put unit tests in `examples/common/`.
+`native_backend.h`. Do not put unit tests in `examples/common/`.
 
 Which one to use:
 
 - A rule in `WindowController` or `WindowRegistry` needs a test against `FakePlatform`.
 - Behavior every backend must share goes into `window_test.cpp`; gate it with `WindowCapabilities`.
-- Display tests use hidden windows and must not depend on a window manager, focus or an input device.
+- Behavior of one backend goes into `<backend>_window_test.cpp`.
+- Backend tests use hidden windows where possible and must not depend on a window manager, focus or an input device.
 - Everything else uses the **null** backend.
 
 ## 2. File and case naming
@@ -52,7 +54,7 @@ Which one to use:
 ## 4. Determinism
 
 - No `sleep`, no timeouts, no wall-clock or ordering assumptions.
-- Do not depend on a GPU or special hardware. Only `vnexwin_display_tests` may use a window server.
+- Do not depend on a GPU or special hardware. Only the `vnexwin_<backend>_tests` may use a window server.
 - Use `EventRecorder` when a test queues events or touches `vne::events::Input`; both are process-wide.
 - Fix random seeds; avoid data races in threaded tests.
 
@@ -67,6 +69,7 @@ Which one to use:
 ```bash
 ctest -C Debug --test-dir build/shared --output-on-failure
 ctest -C Debug --test-dir build/shared -LE display
+ctest -C Debug --test-dir build/shared -L x11
 ctest -C Debug --test-dir build/shared -R <suite_or_name>
 ./scripts/build_macos.sh -a test
 <test-binary> --gtest_filter=Suite.TestName

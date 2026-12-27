@@ -9,13 +9,15 @@
  * ----------------------------------------------------------------------
  */
 
-/* What every backend must do the same way, run against each one in this build.
+/* What every backend must do the same way, compiled once per backend.
+ *
+ * VNE_TEST_BACKEND is the WindowAPI enumerator to test; tests/CMakeLists.txt sets it.
  *
  * Maximize, fullscreen and focus are left out: they need a window manager or an input device, and
  * the virtual displays in CI have neither.
  */
 
-#include "common/real_backend.h"
+#include "common/native_backend.h"
 
 #include <gtest/gtest.h>
 
@@ -24,24 +26,26 @@
 namespace vne::xwin::test {
 namespace {
 
-class WindowTest : public RealBackendTest, public ::testing::WithParamInterface<WindowAPI> {
+constexpr WindowAPI kBackend = WindowAPI::VNE_TEST_BACKEND;
+
+class WindowTest : public NativeBackendTest {
    protected:
-    void SetUp() override { connect(GetParam()); }
+    void SetUp() override { connect(kBackend); }
 };
 
 /** True when the handle has what a renderer needs to create a surface. */
 bool hasNativeObject(const NativeWindowHandle& handle) {
     return handle.hwnd != nullptr || handle.ns_view != nullptr || handle.x11_window_id != 0U
-           || handle.wl_surface != nullptr;
+           || handle.wl_surface != nullptr || handle.canvas_id != nullptr;
 }
 
-TEST_P(WindowTest, OpensWithAUsableHandleAndCloses) {
+TEST_F(WindowTest, OpensWithAUsableHandleAndCloses) {
     const auto window = manager_->openWindow(hiddenWindow());
     ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
     EXPECT_TRUE(window->isOpen());
-    EXPECT_EQ(window->getWindowAPI(), GetParam());
-    EXPECT_EQ(window->getNativeHandle().api, GetParam());
-    EXPECT_EQ(hasNativeObject(window->getNativeHandle()), GetParam() != WindowAPI::eNullWindow);
+    EXPECT_EQ(window->getWindowAPI(), kBackend);
+    EXPECT_EQ(window->getNativeHandle().api, kBackend);
+    EXPECT_EQ(hasNativeObject(window->getNativeHandle()), kBackend != WindowAPI::eNullWindow);
     EXPECT_GT(window->getFramebufferWidth(), 0U);
     EXPECT_GT(window->getFramebufferHeight(), 0U);
     EXPECT_GT(window->getDpiScale(), 0.0F);
@@ -54,7 +58,7 @@ TEST_P(WindowTest, OpensWithAUsableHandleAndCloses) {
     manager_->processEvents();
 }
 
-TEST_P(WindowTest, SettersAreSafeOnAnOpenWindow) {
+TEST_F(WindowTest, SettersAreSafeOnAnOpenWindow) {
     const auto window = manager_->openWindow(hiddenWindow());
     ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
     const std::string title = "caf\xC3\xA9 \xE2\x82\xAC";
@@ -78,7 +82,7 @@ TEST_P(WindowTest, SettersAreSafeOnAnOpenWindow) {
     EXPECT_EQ(window->getTitle(), title);
 }
 
-TEST_P(WindowTest, WindowsAreIndependent) {
+TEST_F(WindowTest, WindowsAreIndependent) {
     if (!manager_->getCapabilities().multiple_windows) {
         GTEST_SKIP() << "one window only";
     }
@@ -96,7 +100,7 @@ TEST_P(WindowTest, WindowsAreIndependent) {
     EXPECT_EQ(manager_->getWindowCount(), 1U);
 }
 
-TEST_P(WindowTest, ShutdownClosesWindowsAndTheBackendCanConnectAgain) {
+TEST_F(WindowTest, ShutdownClosesWindowsAndTheBackendCanConnectAgain) {
     const auto window = manager_->openWindow(hiddenWindow());
     ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
 
@@ -105,11 +109,11 @@ TEST_P(WindowTest, ShutdownClosesWindowsAndTheBackendCanConnectAgain) {
     EXPECT_FALSE(window->isOpen());
     EXPECT_FALSE(manager_->isInitialized());
 
-    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+    ASSERT_NO_FATAL_FAILURE(connect(kBackend));
     EXPECT_NE(manager_->openWindow(hiddenWindow()), nullptr) << WindowFactory::getLastError();
 }
 
-TEST_P(WindowTest, MonitorsMatchTheCapability) {
+TEST_F(WindowTest, MonitorsMatchTheCapability) {
     const auto monitors = manager_->getMonitors();
     EXPECT_EQ(!monitors.empty(), manager_->getCapabilities().monitors);
     for (std::size_t i = 0; i < monitors.size(); ++i) {
@@ -119,11 +123,6 @@ TEST_P(WindowTest, MonitorsMatchTheCapability) {
         EXPECT_GT(monitors[i].dpi_scale, 0.0F);
     }
 }
-
-INSTANTIATE_TEST_SUITE_P(Backends,
-                         WindowTest,
-                         ::testing::ValuesIn(WindowFactory::getAvailableWindowAPIs()),
-                         [](const auto& backend) { return backendName(backend.param); });
 
 }  // namespace
 }  // namespace vne::xwin::test

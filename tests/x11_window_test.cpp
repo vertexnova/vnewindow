@@ -13,7 +13,7 @@
  * that created the window, which is us, so XSync makes every event arrive before processEvents(). */
 
 #include "common/event_recorder.h"
-#include "common/real_backend.h"
+#include "common/native_backend.h"
 
 #include <gtest/gtest.h>
 
@@ -27,7 +27,7 @@ namespace {
 
 using vne::events::EventType;
 
-class X11NativeWindowTest : public RealBackendTest {
+class X11NativeWindowTest : public NativeBackendTest {
    protected:
     void SetUp() override {
         connect(WindowAPI::eX11Window);
