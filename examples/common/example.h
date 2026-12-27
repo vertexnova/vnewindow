@@ -83,6 +83,15 @@ class IExample {
     /** @brief Called for every vne::events event, from any window of the example. */
     virtual void onEvent(const vne::events::Event& /*event*/) {}
 
+    /**
+     * @brief Called when the application stops being active, as when an iOS or visionOS scene
+     *        leaves the foreground. Return only once nothing draws any more and the GPU work is done.
+     */
+    virtual void onPause() {}
+
+    /** @brief Called when the application is active again after onPause(). */
+    virtual void onResume() {}
+
     /** @brief Called once before the windows are destroyed, if onInit() ran. Release graphics objects here. */
     virtual void onShutdown() {}
 

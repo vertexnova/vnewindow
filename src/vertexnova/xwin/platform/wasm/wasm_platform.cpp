@@ -41,10 +41,11 @@ EM_JS(void, vne_xwin_clipboard_connect, (), {
     }
     var clipboard = { text: "", hasText: false };
     clipboard.onPaste = function(event) {
-        // A paste without text, such as an image, leaves no text to read back.
+        // A paste without text, such as an image, clears the text and leaves none to copy.
         if (event.clipboardData) {
+            var types = Array.prototype.slice.call(event.clipboardData.types || []);
             clipboard.text = event.clipboardData.getData('text/plain');
-            clipboard.hasText = true;
+            clipboard.hasText = types.indexOf('text/plain') >= 0;
         }
     };
     clipboard.onCopy = function(event) {

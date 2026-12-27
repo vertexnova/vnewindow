@@ -65,6 +65,15 @@ class ExampleRunner {
     [[nodiscard]] bool tick();
 
     /**
+     * @brief Calls IExample::onPause(). Call it when the application stops being active, before
+     *        the frames stop, as the UIKit scene delegate does.
+     */
+    void pause();
+
+    /** @brief Calls IExample::onResume(). Call it when the application is active again. */
+    void resume();
+
+    /**
      * @brief Calls IExample::onShutdown() while the windows still exist, then closes them.
      *        Later calls do nothing.
      */
@@ -97,6 +106,7 @@ class ExampleRunner {
     bool is_initialized_{false};
     bool is_running_{false};
     bool is_example_started_{false};
+    bool is_paused_{false};
     bool should_cap_frame_rate_{true};
 };
 

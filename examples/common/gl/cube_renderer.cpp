@@ -293,6 +293,10 @@ void CubeRenderer::draw(WindowSize framebuffer, const PaneArea& area, const Cube
     glDisable(GL_SCISSOR_TEST);
 }
 
+void CubeRenderer::finish() {
+    glFinish();
+}
+
 void CubeRenderer::clear(WindowSize framebuffer) {
     glViewport(0, 0, static_cast<GLsizei>(framebuffer.width), static_cast<GLsizei>(framebuffer.height));
     glClearColor(0.0F, 0.0F, 0.0F, 1.0F);

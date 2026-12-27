@@ -81,6 +81,9 @@ class CubeRenderer {
     /** @brief Fills the whole framebuffer black. */
     void clear(WindowSize framebuffer);
 
+    /** @brief Waits until the GPU has carried out every command issued so far. */
+    void finish();
+
     /**
      * @brief Forgets the GL objects without deleting them, for when the context cannot be bound
      *        any more. Destroying the context frees them.

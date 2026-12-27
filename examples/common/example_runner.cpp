@@ -192,6 +192,21 @@ bool ExampleRunner::tick() {
     return true;
 }
 
+void ExampleRunner::pause() {
+    if (is_example_started_ && !is_paused_) {
+        is_paused_ = true;
+        example_->onPause();
+    }
+}
+
+void ExampleRunner::resume() {
+    if (is_example_started_ && is_paused_) {
+        is_paused_ = false;
+        last_time_ = Clock::now();  // The pause is no frame time.
+        example_->onResume();
+    }
+}
+
 void ExampleRunner::shutdown() {
     if (!is_initialized_) {
         return;

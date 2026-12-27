@@ -20,8 +20,11 @@
  *  - The render thread creates, uses and destroys the GL context. Of the window it only calls
  *    getters that are allowed there: the sizes, getDpiScale() and getNativeHandle().
  *  - The main thread joins the render thread with joinRenderThread() before the window is
- *    destroyed. On Apple platforms that keeps the main run loop turning, since the context may
- *    wait for the main thread to resize its drawable.
+ *    destroyed. The render thread sets a flag after its GL teardown on every way out, and the main
+ *    thread waits for it. On Apple platforms that wait keeps the main run loop turning, since the
+ *    context may wait for the main thread to resize its drawable.
+ *  - When an iOS or visionOS scene leaves the foreground, onPause() waits until the render thread
+ *    has stopped drawing and the GPU has finished; onResume() lets it draw again.
  *
  * In a browser the render thread is a Web Worker. The page canvas is handed to it as an
  * OffscreenCanvas when it starts, and it draws one frame per browser callback: a worker shows its
@@ -82,7 +85,8 @@ struct Scene {
     float pitch{0.4F};
     std::optional<examples::CubeFrame::Point> pointer;  ///< In window units
     bool is_dragging{false};
-    bool is_shown{true};  ///< isVisible() and isMinimized() may only be asked on the main thread
+    bool is_shown{true};    ///< isVisible() and isMinimized() may only be asked on the main thread
+    bool is_paused{false};  ///< The application is not active; draw nothing
     bool is_slow{false};
     bool is_vsync_on{true};
 };
@@ -181,6 +185,32 @@ class GlRenderThreadExample final : public examples::IExample {
         }
     }
 
+    void onPause() override {
+#if !defined(__EMSCRIPTEN__)
+        if (!render_thread_.joinable()) {
+            return;
+        }
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            scene_.is_paused = true;
+        }
+        // The frame in flight completes first; then the render thread finishes the GPU work.
+        examples::waitForRenderThread([this] {
+            return is_render_paused_.load(std::memory_order_acquire)
+                   || has_render_finished_.load(std::memory_order_acquire);
+        });
+        VNE_LOG_INFO << "[main] paused; the render thread has finished its GPU work";
+#endif
+    }
+
+    void onResume() override {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        scene_.is_paused = false;
+        // Cleared here, so the next pause waits for a new acknowledgement.
+        is_render_paused_.store(false, std::memory_order_release);
+        VNE_LOG_INFO << "[main] resumed";
+    }
+
     void onShutdown() override {
         // The runner destroys the window next, so nothing may draw into it any more.
         stopRendering();
@@ -223,7 +253,7 @@ class GlRenderThreadExample final : public examples::IExample {
         }
 #else
         if (render_thread_.joinable()) {
-            examples::joinRenderThread(render_thread_);
+            examples::joinRenderThread(render_thread_, has_render_finished_);
         }
 #endif
     }
@@ -277,6 +307,21 @@ class GlRenderThreadExample final : public examples::IExample {
     }
 #else
     void renderLoop() {
+        /** Tells the main thread the GL teardown is over, on every way out of this function. */
+        class FinishedSignal {
+           public:
+            explicit FinishedSignal(std::atomic<bool>& has_finished) noexcept
+                : has_finished_{has_finished} {}
+            FinishedSignal(const FinishedSignal&) = delete;
+            FinishedSignal& operator=(const FinishedSignal&) = delete;
+            FinishedSignal(FinishedSignal&&) = delete;
+            FinishedSignal& operator=(FinishedSignal&&) = delete;
+            ~FinishedSignal() { has_finished_.store(true, std::memory_order_release); }
+
+           private:
+            std::atomic<bool>& has_finished_;
+        };
+        const FinishedSignal signal{has_render_finished_};
         if (!beginRendering()) {
             return;
         }
@@ -296,6 +341,13 @@ class GlRenderThreadExample final : public examples::IExample {
         const Clock::time_point now = Clock::now();
         const float seconds = std::chrono::duration<float>(now - state.last).count();
         state.last = now;
+        if (scene.is_paused) {
+            if (!is_render_paused_.load(std::memory_order_acquire)) {
+                state.view->finish();
+                is_render_paused_.store(true, std::memory_order_release);
+            }
+            return false;
+        }
         if (!scene.is_shown) {
             return false;
         }
@@ -334,7 +386,9 @@ class GlRenderThreadExample final : public examples::IExample {
     Scene scene_;  ///< Guarded by mutex_
     std::atomic<bool> should_quit_{false};
     std::atomic<bool> has_failed_{false};
-    std::unique_ptr<RenderState> render_state_;  ///< Only the render thread touches it
+    std::atomic<bool> is_render_paused_{false};     ///< The render thread saw the pause and finished its GPU work
+    std::atomic<bool> has_render_finished_{false};  ///< The render thread has torn its GL state down
+    std::unique_ptr<RenderState> render_state_;     ///< Only the render thread touches it
 #if defined(__EMSCRIPTEN__)
     pthread_t render_thread_{};
     bool is_rendering_{false};

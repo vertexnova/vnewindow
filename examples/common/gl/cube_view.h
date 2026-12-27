@@ -90,9 +90,13 @@ class CubeView {
 
     /** @brief Draws @p frame over the whole framebuffer and presents it. */
     FrameTiming render(const CubeFrame& frame) {
+        if (!context_->makeCurrent()) {
+            return {};
+        }
+        // Read after makeCurrent(), which follows a size change, so the pane covers the drawable.
         const vne::xwin::WindowSize size = window_->getFramebufferSize();
         const CubePane pane{{0U, 0U, size.width, size.height}, frame};
-        return render(std::span<const CubePane>(&pane, 1U));
+        return present(size, std::span<const CubePane>(&pane, 1U));
     }
 
     /** @brief Draws every pane and presents once. */
@@ -100,9 +104,27 @@ class CubeView {
         if (!context_->makeCurrent()) {
             return {};
         }
+        return present(window_->getFramebufferSize(), panes);
+    }
+
+    /** @brief Waits until the GPU has carried out every frame drawn so far. */
+    void finish() {
+        if (context_->makeCurrent()) {
+            renderer_->finish();
+        }
+    }
+
+    /** @copydoc IGlContext::setVSync */
+    bool setVSync(bool is_enabled) { return context_->setVSync(is_enabled); }
+    [[nodiscard]] const std::shared_ptr<vne::xwin::Window>& window() const noexcept { return window_; }
+
+   private:
+    CubeView() = default;
+
+    /** Draws @p panes into a framebuffer of @p size with the context current, then presents. */
+    FrameTiming present(vne::xwin::WindowSize size, std::span<const CubePane> panes) {
         using Clock = std::chrono::steady_clock;
         using Milliseconds = std::chrono::duration<float, std::milli>;
-        const vne::xwin::WindowSize size = window_->getFramebufferSize();
         const Clock::time_point start = Clock::now();
         if (panes.size() > 1U) {
             // What no pane covers shows as the dividing lines.
@@ -115,13 +137,6 @@ class CubeView {
         context_->swapBuffers();
         return {Milliseconds(drawn - start).count(), Milliseconds(Clock::now() - drawn).count()};
     }
-
-    /** @copydoc IGlContext::setVSync */
-    bool setVSync(bool is_enabled) { return context_->setVSync(is_enabled); }
-    [[nodiscard]] const std::shared_ptr<vne::xwin::Window>& window() const noexcept { return window_; }
-
-   private:
-    CubeView() = default;
 
     std::shared_ptr<vne::xwin::Window> window_;
     std::unique_ptr<IGlContext> context_;

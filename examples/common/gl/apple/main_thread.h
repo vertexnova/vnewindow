@@ -18,7 +18,6 @@
  */
 
 #include <functional>
-#include <thread>
 
 namespace vne::xwin::examples::apple {
 
@@ -26,8 +25,8 @@ namespace vne::xwin::examples::apple {
  * @brief Runs @p task on the main thread and waits for it; on the main thread it runs at once.
  *
  * The task goes through the main run loop in its common modes, so it also runs during a live
- * resize. The main thread has to keep that loop turning while a caller waits: when it joins such a
- * caller, it does so with joinServicingMainThread().
+ * resize. The main thread has to keep that loop turning while a caller waits: when it waits for
+ * such a caller, it does so with serviceMainThreadUntil().
  *
  * @threadsafe Callable from any thread.
  */
@@ -41,9 +40,10 @@ void runOnMainThreadSync(const std::function<void()>& task);
 void postToMainThread(std::function<void()> task);
 
 /**
- * @brief Joins @p thread while the main run loop keeps turning, so the thread can finish a pending
- *        runOnMainThreadSync() instead of waiting forever. Off the main thread this is a plain join().
+ * @brief Returns once @p is_done() is true. On the main thread the run loop keeps turning
+ *        meanwhile, so a thread waiting in runOnMainThreadSync() can go on; elsewhere it only waits.
+ * @param is_done Read repeatedly from the calling thread; it has to become true for this to return.
  */
-void joinServicingMainThread(std::thread& thread);
+void serviceMainThreadUntil(const std::function<bool()>& is_done);
 
 }  // namespace vne::xwin::examples::apple

@@ -32,6 +32,7 @@
 #include "vertexnova/xwin/window_factory.h"
 #include "vertexnova/xwin/xwin_types.h"
 
+#include <chrono>
 #include <utility>
 
 namespace vne::xwin::examples {
@@ -68,15 +69,23 @@ std::unique_ptr<IGlContext> createGlContext(std::shared_ptr<Window> window) {
     return nullptr;
 }
 
-void joinRenderThread(std::thread& thread) {
+void waitForRenderThread(const std::function<bool()>& is_done) {
+#if defined(VNE_EXAMPLE_GL_COCOA) || defined(VNE_EXAMPLE_GL_EAGL)
+    apple::serviceMainThreadUntil(is_done);
+#else
+    constexpr std::chrono::milliseconds kWaitSlice{1};
+    while (!is_done()) {
+        std::this_thread::sleep_for(kWaitSlice);
+    }
+#endif
+}
+
+void joinRenderThread(std::thread& thread, const std::atomic<bool>& has_finished) {
     if (!thread.joinable()) {
         return;
     }
-#if defined(VNE_EXAMPLE_GL_COCOA) || defined(VNE_EXAMPLE_GL_EAGL)
-    apple::joinServicingMainThread(thread);
-#else
+    waitForRenderThread([&has_finished] { return has_finished.load(std::memory_order_acquire); });
     thread.join();
-#endif
 }
 
 }  // namespace vne::xwin::examples

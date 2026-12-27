@@ -25,6 +25,8 @@
 
 #include "vertexnova/xwin/window.h"
 
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <thread>
 
@@ -76,12 +78,26 @@ class IGlContext {
 [[nodiscard]] std::unique_ptr<IGlContext> createGlContext(std::shared_ptr<Window> window);
 
 /**
+ * @brief Returns once @p is_done() is true. Call it on the main thread to wait for a thread that
+ *        uses an IGlContext.
+ *
+ * On Apple platforms a context may wait for the main thread to resize its drawable, so the main
+ * thread keeps its run loop turning while it waits. Elsewhere this only waits.
+ *
+ * @param is_done Set by the render thread; read repeatedly on the calling thread.
+ */
+void waitForRenderThread(const std::function<bool()>& is_done);
+
+/**
  * @brief Joins a thread that used an IGlContext. Call it on the main thread in place of
  *        std::thread::join().
  *
- * On Apple platforms a context may wait for the main thread to resize its drawable, so the main
- * thread keeps its run loop turning until the thread ends. Elsewhere this is a plain join().
+ * Waits with waitForRenderThread() until @p has_finished is true, then joins, so no thread is
+ * created for the wait.
+ *
+ * @param thread The render thread.
+ * @param has_finished Set by the render thread on every way out, after its GL teardown.
  */
-void joinRenderThread(std::thread& thread);
+void joinRenderThread(std::thread& thread, const std::atomic<bool>& has_finished);
 
 }  // namespace vne::xwin::examples

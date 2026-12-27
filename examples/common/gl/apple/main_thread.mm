@@ -11,8 +11,8 @@
 
 #include "common/gl/apple/main_thread.h"
 
-#include <atomic>
-#include <system_error>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #import <CoreFoundation/CoreFoundation.h>
@@ -22,8 +22,11 @@ namespace vne::xwin::examples::apple {
 
 namespace {
 
-/** How long the main thread runs its loop between checks while it waits for a thread to end. */
+/** How long the main thread runs its loop between two checks of the condition. */
 constexpr CFTimeInterval kServiceSliceSeconds = 0.005;
+
+/** How long another thread sleeps between two checks of the condition. */
+constexpr std::chrono::milliseconds kWaitSlice{1};
 
 }  // namespace
 
@@ -54,32 +57,15 @@ void postToMainThread(std::function<void()> task) {
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
-void joinServicingMainThread(std::thread& thread) {
-    if (!thread.joinable()) {
-        return;
+void serviceMainThreadUntil(const std::function<bool()>& is_done) {
+    const bool is_main = [NSThread isMainThread];
+    while (!is_done()) {
+        if (is_main) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, kServiceSliceSeconds, true);
+        } else {
+            std::this_thread::sleep_for(kWaitSlice);
+        }
     }
-    if (![NSThread isMainThread]) {
-        thread.join();
-        return;
-    }
-
-    std::atomic<bool> is_joined{false};
-    std::thread joiner;
-    try {
-        joiner = std::thread([&thread, &is_joined] {
-            thread.join();
-            is_joined.store(true, std::memory_order_release);
-            CFRunLoopWakeUp(CFRunLoopGetMain());
-        });
-    } catch (const std::system_error&) {
-        // No thread to wait with; a render thread that is not waiting for the main thread still ends.
-        thread.join();
-        return;
-    }
-    while (!is_joined.load(std::memory_order_acquire)) {
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, kServiceSliceSeconds, true);
-    }
-    joiner.join();
 }
 
 }  // namespace vne::xwin::examples::apple

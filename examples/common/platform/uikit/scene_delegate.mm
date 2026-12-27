@@ -79,10 +79,17 @@
 - (void)sceneWillResignActive:(UIScene*)scene {
     (void)scene;
     _displayLink.paused = YES;
+    // Directly, not through the event queue: ticks stop now, so a queued event would arrive late.
+    if (_runner) {
+        _runner->pause();
+    }
 }
 
 - (void)sceneDidBecomeActive:(UIScene*)scene {
     (void)scene;
+    if (_runner) {
+        _runner->resume();
+    }
     _displayLink.paused = NO;
 }
 
