@@ -1,306 +1,246 @@
 /* ---------------------------------------------------------------------
  * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
  * Licensed under the Apache License, Version 2.0 (the "License")
+ *
+ * Author:    Ajeet Singh Yadav
+ * Created:   December 2026
+ *
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
  */
 
-/* Covers the single event path: one bridge call in, one vne::events event out, plus the
- * Input mirror. Before this refactor neither event path had any test coverage at all.
- */
+/* One call in, one vne::events event out with the right payload, plus the Input mirror. */
 
 #include "vertexnova/xwin/event_emitter.h"
 #include "vertexnova/xwin/window_descriptor.h"
 
-#include <vertexnova/events/events.h>
-
-#include <memory>
-#include <string>
-#include <vector>
+#include "common/event_recorder.h"
 
 #include <gtest/gtest.h>
 
-namespace vne::xwin {
+#include <array>
+#include <vector>
+
+namespace vne::xwin::test {
 namespace {
 
-namespace ev = vne::events;
-
-/** Captures every dispatched event so a test can assert on type, payload and window id. */
-class CaptureListener final : public ev::EventListener {
-   public:
-    void onEvent(const ev::Event& event) override {
-        types.push_back(event.type());
-        window_ids.push_back(event.windowId());
-        descriptions.push_back(event.toString());
-    }
-
-    std::vector<ev::EventType> types;
-    std::vector<ev::WindowId> window_ids;
-    std::vector<std::string> descriptions;
-};
-
-/** Every type the bridge can emit, so a listener sees the full output of one call. */
-constexpr ev::EventType kAllBridgeTypes[] = {
-    ev::EventType::eKeyPressed,
-    ev::EventType::eKeyReleased,
-    ev::EventType::eKeyRepeat,
-    ev::EventType::eTextInput,
-    ev::EventType::eMouseButtonPressed,
-    ev::EventType::eMouseButtonReleased,
-    ev::EventType::eMouseMoved,
-    ev::EventType::eMouseScrolled,
-    ev::EventType::eTouchPress,
-    ev::EventType::eTouchRelease,
-    ev::EventType::eTouchMove,
-    ev::EventType::eWindowResize,
-    ev::EventType::eWindowClose,
-    ev::EventType::eWindowFocus,
-    ev::EventType::eWindowMinimize,
-    ev::EventType::eWindowRestore,
-    ev::EventType::eWindowMove,
-    ev::EventType::eWindowDpiChanged,
-    ev::EventType::eWindowSafeAreaChanged,
-    ev::EventType::eApplicationPause,
-    ev::EventType::eApplicationResume,
-    ev::EventType::eApplicationLowMemory,
-};
+using vne::events::EventType;
+using vne::events::Input;
+using vne::events::KeyCode;
+using vne::events::MouseButton;
+using Types = std::vector<EventType>;
 
 class EventEmitterTest : public ::testing::Test {
    protected:
-    void SetUp() override {
-        descriptor_.enable_events = true;
-        descriptor_.enable_input = true;
-        events_ = std::make_unique<EventEmitter>(kWindowId, descriptor_);
+    static constexpr vne::events::WindowId kWindowId = 7U;
 
-        listener_ = std::make_shared<CaptureListener>();
-        auto& manager = ev::EventManager::instance();
-        manager.clearPendingEvents();
-        for (const ev::EventType type : kAllBridgeTypes) {
-            manager.registerListener(type, listener_);
-        }
-    }
-
-    void TearDown() override {
-        auto& manager = ev::EventManager::instance();
-        for (const ev::EventType type : kAllBridgeTypes) {
-            manager.unregisterListener(type, listener_.get());
-        }
-        manager.clearPendingEvents();
-    }
-
-    /** Drains the queue so the listener has seen everything emitted so far. */
-    void drain() { ev::EventManager::instance().processEvents(); }
-
-    [[nodiscard]] static ev::WindowId windowId() { return kWindowId; }
-
-    static constexpr ev::WindowId kWindowId = 7U;
-
-    WindowDescriptor descriptor_{};
-    std::unique_ptr<EventEmitter> events_;
-    std::shared_ptr<CaptureListener> listener_;
+    WindowDescriptor descriptor_;
+    EventRecorder recorder_;
+    EventEmitter emitter_{kWindowId, descriptor_};
 };
 
-// ---------------------------------------------------------------------------
-// Window identity
-// ---------------------------------------------------------------------------
-
 TEST_F(EventEmitterTest, StampsTheOwningWindowIdOnEveryEvent) {
-    events_->keyDown(ev::KeyCode::eA, 0, false);
-    events_->mouseMove(1.0, 2.0, 0);
-    events_->touch(1U, 3.0, 4.0, TouchPhase::eDown, 0);
-    events_->windowResize(800U, 600U);
-    drain();
+    emitter_.keyDown(KeyCode::eA, 0, false);
+    emitter_.textInput("a");
+    emitter_.mouseMove(1.0, 2.0, 0);
+    emitter_.touch(1U, 3.0, 4.0, TouchPhase::eDown, 0);
+    emitter_.windowResize(800U, 600U);
+    emitter_.windowClose();
 
-    ASSERT_EQ(listener_->window_ids.size(), 4U);
-    for (const ev::WindowId id : listener_->window_ids) {
-        EXPECT_EQ(id, windowId());
-        EXPECT_NE(id, ev::kInvalidWindowId);
+    ASSERT_EQ(recorder_.events().size(), 6U);
+    for (const RecordedEvent& event : recorder_.events()) {
+        EXPECT_EQ(event.window_id, kWindowId);
     }
 }
 
 // ---------------------------------------------------------------------------
-// Descriptor gating - the only place enable_events / enable_input are consulted
+// Descriptor flags - the only place enable_events / enable_input are consulted
 // ---------------------------------------------------------------------------
 
-TEST_F(EventEmitterTest, EnableEventsFalseSuppressesEventsButKeepsInputMirror) {
+TEST_F(EventEmitterTest, DisabledEventsQueueNothingButKeepTheInputMirror) {
     descriptor_.enable_events = false;
 
-    events_->keyDown(ev::KeyCode::eB, 0, false);
-    drain();
+    emitter_.keyDown(KeyCode::eB, 0, false);
+    emitter_.keyDown(KeyCode::eC, 0, false);
+    emitter_.keyUp(KeyCode::eC, 0);
+    emitter_.textInput("b");
+    emitter_.mouseButton(MouseButton::eLeft, true, 1.0, 2.0, 0);
+    emitter_.mouseMove(3.0, 4.0, 0);
+    emitter_.mouseScroll(0.0F, 1.0F, 3.0, 4.0, 0);
+    emitter_.touch(1U, 1.0, 2.0, TouchPhase::eDown, 0);
+    emitter_.windowResize(5U, 6U);
+    emitter_.windowClose();
+    emitter_.windowFocus(true);
+    emitter_.windowMinimize();
+    emitter_.windowRestore();
+    emitter_.windowMove(1, 2);
+    emitter_.windowDpiChanged(2.0F);
+    emitter_.windowSafeAreaChanged(1.0F, 1.0F, 1.0F, 1.0F);
 
-    EXPECT_TRUE(listener_->types.empty());
-    EXPECT_TRUE(ev::Input::isKeyPressed(static_cast<int>(ev::KeyCode::eB)));
-    events_->keyUp(ev::KeyCode::eB, 0);
+    EXPECT_TRUE(recorder_.events().empty());
+    EXPECT_TRUE(Input::isKeyPressed(static_cast<int>(KeyCode::eB)));
+    EXPECT_FALSE(Input::isKeyPressed(static_cast<int>(KeyCode::eC)));
+    EXPECT_TRUE(Input::isMouseButtonPressed(static_cast<int>(MouseButton::eLeft)));
+    EXPECT_EQ(Input::mousePosition(), (std::pair{3, 4}));
+    EXPECT_EQ(Input::windowSize(), (std::pair{5, 6}));
 }
 
-TEST_F(EventEmitterTest, EnableInputFalseSuppressesMirrorButKeepsEvents) {
+TEST_F(EventEmitterTest, DisabledInputKeepsEventsButNoMirror) {
     descriptor_.enable_input = false;
 
-    events_->keyDown(ev::KeyCode::eC, 0, false);
-    drain();
+    emitter_.keyDown(KeyCode::eC, 0, false);
+    emitter_.mouseButton(MouseButton::eLeft, true, 1.0, 2.0, 0);
+    emitter_.mouseMove(3.0, 4.0, 0);
+    emitter_.windowResize(5U, 6U);
 
-    ASSERT_EQ(listener_->types.size(), 1U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eKeyPressed);
-    EXPECT_FALSE(ev::Input::isKeyPressed(static_cast<int>(ev::KeyCode::eC)));
+    EXPECT_EQ(recorder_.events().size(), 4U);
+    EXPECT_FALSE(Input::isKeyPressed(static_cast<int>(KeyCode::eC)));
+    EXPECT_FALSE(Input::isMouseButtonPressed(static_cast<int>(MouseButton::eLeft)));
+    EXPECT_EQ(Input::mousePosition(), (std::pair{0, 0}));
+    EXPECT_EQ(Input::windowSize(), (std::pair{0, 0}));
 }
 
 // ---------------------------------------------------------------------------
 // Keyboard and text
 // ---------------------------------------------------------------------------
 
-TEST_F(EventEmitterTest, KeyDownRepeatEmitsRepeatNotPressed) {
-    events_->keyDown(ev::KeyCode::eD, 0, false);
-    events_->keyDown(ev::KeyCode::eD, 0, true);
-    events_->keyUp(ev::KeyCode::eD, 0);
-    drain();
+TEST_F(EventEmitterTest, KeyEventsCarryKeyAndModifiers) {
+    emitter_.keyDown(KeyCode::eD, vne::events::eModShift, false);
+    emitter_.keyDown(KeyCode::eD, vne::events::eModShift, true);
+    emitter_.keyUp(KeyCode::eD, vne::events::eModShift);
 
-    ASSERT_EQ(listener_->types.size(), 3U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eKeyPressed);
-    EXPECT_EQ(listener_->types[1], ev::EventType::eKeyRepeat);
-    EXPECT_EQ(listener_->types[2], ev::EventType::eKeyReleased);
+    EXPECT_EQ(recorder_.types(), (Types{EventType::eKeyPressed, EventType::eKeyRepeat, EventType::eKeyReleased}));
+    for (const RecordedEvent& event : recorder_.events()) {
+        EXPECT_EQ(event.key, KeyCode::eD);
+        EXPECT_EQ(event.modifiers, vne::events::eModShift);
+    }
 }
 
-TEST_F(EventEmitterTest, UnknownKeyIsDropped) {
-    events_->keyDown(ev::KeyCode::eUnknown, 0, false);
-    events_->keyUp(ev::KeyCode::eUnknown, 0);
-    drain();
+TEST_F(EventEmitterTest, UnknownKeysAndButtonsAreDropped) {
+    emitter_.keyDown(KeyCode::eUnknown, 0, false);
+    emitter_.keyUp(KeyCode::eUnknown, 0);
+    emitter_.mouseButton(MouseButton::eUnknown, true, 1.0, 2.0, 0);
 
-    EXPECT_TRUE(listener_->types.empty());
+    EXPECT_TRUE(recorder_.events().empty());
 }
 
 TEST_F(EventEmitterTest, TextInputCarriesUtf8AndDropsEmpty) {
-    events_->textInput(nullptr);
-    events_->textInput("");
-    drain();
-    EXPECT_TRUE(listener_->types.empty());
+    emitter_.textInput(nullptr);
+    emitter_.textInput("");
+    EXPECT_TRUE(recorder_.events().empty());
 
-    // Multi-byte text must survive intact; the old KeyCode path could not represent it.
-    events_->textInput("\xE3\x81\x82");
-    drain();
-    ASSERT_EQ(listener_->types.size(), 1U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eTextInput);
-    EXPECT_NE(listener_->descriptions[0].find("\xE3\x81\x82"), std::string::npos);
+    emitter_.textInput("\xE3\x81\x82");
+    ASSERT_EQ(recorder_.types(), Types{EventType::eTextInput});
+    EXPECT_EQ(recorder_.events()[0].text, "\xE3\x81\x82");
 }
 
 // ---------------------------------------------------------------------------
-// Pointer
+// Pointer and touch
 // ---------------------------------------------------------------------------
 
-TEST_F(EventEmitterTest, UnmappedMouseButtonIsDropped) {
-    events_->mouseButton(ev::MouseButton::eUnknown, true, 1.0, 2.0, 0);
-    drain();
+TEST_F(EventEmitterTest, MouseButtonsCarryPositionAndMirrorIntoInput) {
+    emitter_.mouseButton(MouseButton::eRight, true, 5.0, 6.0, vne::events::eModAlt);
+    EXPECT_TRUE(Input::isMouseButtonPressed(static_cast<int>(MouseButton::eRight)));
+    emitter_.mouseButton(MouseButton::eRight, false, 7.0, 8.0, 0);
+    EXPECT_FALSE(Input::isMouseButtonPressed(static_cast<int>(MouseButton::eRight)));
 
-    EXPECT_TRUE(listener_->types.empty());
+    ASSERT_EQ(recorder_.types(), (Types{EventType::eMouseButtonPressed, EventType::eMouseButtonReleased}));
+    const auto& events = recorder_.events();
+    EXPECT_EQ(events[0].button, MouseButton::eRight);
+    EXPECT_EQ(events[0].modifiers, vne::events::eModAlt);
+    EXPECT_DOUBLE_EQ(events[0].x, 5.0);
+    EXPECT_DOUBLE_EQ(events[0].y, 6.0);
+    EXPECT_DOUBLE_EQ(events[1].x, 7.0);
+    EXPECT_DOUBLE_EQ(events[1].y, 8.0);
 }
 
-TEST_F(EventEmitterTest, MouseButtonPressAndReleaseMirrorIntoInput) {
-    events_->mouseButton(ev::MouseButton::eLeft, true, 5.0, 6.0, 0);
-    drain();
-    EXPECT_TRUE(ev::Input::isMouseButtonPressed(static_cast<int>(ev::MouseButton::eLeft)));
+TEST_F(EventEmitterTest, MouseMoveKeepsSubPixelPositions) {
+    emitter_.mouseMove(10.25, 20.75, vne::events::eModCtrl);
 
-    events_->mouseButton(ev::MouseButton::eLeft, false, 5.0, 6.0, 0);
-    drain();
-    EXPECT_FALSE(ev::Input::isMouseButtonPressed(static_cast<int>(ev::MouseButton::eLeft)));
-
-    ASSERT_EQ(listener_->types.size(), 2U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eMouseButtonPressed);
-    EXPECT_EQ(listener_->types[1], ev::EventType::eMouseButtonReleased);
+    ASSERT_EQ(recorder_.types(), Types{EventType::eMouseMoved});
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].x, 10.25);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].y, 20.75);
+    EXPECT_EQ(recorder_.events()[0].modifiers, vne::events::eModCtrl);
+    EXPECT_EQ(Input::mousePosition(), (std::pair{10, 20}));
 }
 
-TEST_F(EventEmitterTest, ScrollCarriesCursorPosition) {
-    // Consumers previously had to recover this from the Input:: global to route scroll.
-    events_->mouseScroll(0.0F, 1.0F, 320.0, 240.0, ev::ModifierKey::eModCtrl);
-    drain();
+TEST_F(EventEmitterTest, ScrollCarriesOffsetsAndCursorPosition) {
+    emitter_.mouseScroll(-1.0F, 0.5F, 320.0, 240.0, vne::events::eModCtrl);
 
-    ASSERT_EQ(listener_->types.size(), 1U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eMouseScrolled);
-    EXPECT_NE(listener_->descriptions[0].find("at (320, 240)"), std::string::npos);
+    ASSERT_EQ(recorder_.types(), Types{EventType::eMouseScrolled});
+    const RecordedEvent& event = recorder_.events()[0];
+    EXPECT_DOUBLE_EQ(event.x_offset, -1.0);
+    EXPECT_DOUBLE_EQ(event.y_offset, 0.5);
+    EXPECT_DOUBLE_EQ(event.x, 320.0);
+    EXPECT_DOUBLE_EQ(event.y, 240.0);
+    EXPECT_EQ(event.modifiers, vne::events::eModCtrl);
 }
 
-// ---------------------------------------------------------------------------
-// Touch
-// ---------------------------------------------------------------------------
+TEST_F(EventEmitterTest, TouchPhasesMapToDistinctEvents) {
+    emitter_.touch(7U, 1.0, 2.0, TouchPhase::eDown, 0);
+    emitter_.touch(7U, 3.0, 4.0, TouchPhase::eMove, 0);
+    emitter_.touch(7U, 5.0, 6.0, TouchPhase::eUp, 0);
 
-TEST_F(EventEmitterTest, TouchPhasesMapToDistinctEventTypes) {
-    events_->touch(7U, 1.0, 2.0, TouchPhase::eDown, 0);
-    events_->touch(7U, 3.0, 4.0, TouchPhase::eMove, 0);
-    events_->touch(7U, 5.0, 6.0, TouchPhase::eUp, 0);
-    drain();
-
-    ASSERT_EQ(listener_->types.size(), 3U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eTouchPress);
-    EXPECT_EQ(listener_->types[1], ev::EventType::eTouchMove);
-    EXPECT_EQ(listener_->types[2], ev::EventType::eTouchRelease);
-}
-
-TEST_F(EventEmitterTest, TouchIsSuppressedWhenEventsDisabled) {
-    descriptor_.enable_events = false;
-
-    events_->touch(1U, 1.0, 2.0, TouchPhase::eDown, 0);
-    drain();
-
-    EXPECT_TRUE(listener_->types.empty());
+    ASSERT_EQ(recorder_.types(), (Types{EventType::eTouchPress, EventType::eTouchMove, EventType::eTouchRelease}));
+    double expected = 1.0;
+    for (const RecordedEvent& event : recorder_.events()) {
+        EXPECT_EQ(event.touch_id, 7U);
+        EXPECT_DOUBLE_EQ(event.x, expected);
+        EXPECT_DOUBLE_EQ(event.y, expected + 1.0);
+        expected += 2.0;
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Window state
 // ---------------------------------------------------------------------------
 
-TEST_F(EventEmitterTest, ResizeMirrorsIntoInputWindowSize) {
-    events_->windowResize(1024U, 768U);
-    drain();
+TEST_F(EventEmitterTest, WindowStateEventsCarryTheirValues) {
+    emitter_.windowResize(1024U, 768U);
+    emitter_.windowFocus(true);
+    emitter_.windowFocus(false);
+    emitter_.windowMinimize();
+    emitter_.windowRestore();
+    emitter_.windowMove(-10, 20);
+    emitter_.windowDpiChanged(1.5F);
+    emitter_.windowSafeAreaChanged(59.0F, 1.0F, 34.0F, 2.0F);
+    emitter_.windowClose();
 
-    ASSERT_EQ(listener_->types.size(), 1U);
-    EXPECT_EQ(listener_->types[0], ev::EventType::eWindowResize);
-    const auto [w, h] = ev::Input::windowSize();
-    EXPECT_EQ(w, 1024);
-    EXPECT_EQ(h, 768);
+    const Types expected = {EventType::eWindowResize,
+                            EventType::eWindowFocus,
+                            EventType::eWindowFocus,
+                            EventType::eWindowMinimize,
+                            EventType::eWindowRestore,
+                            EventType::eWindowMove,
+                            EventType::eWindowDpiChanged,
+                            EventType::eWindowSafeAreaChanged,
+                            EventType::eWindowClose};
+    ASSERT_EQ(recorder_.types(), expected);
+    const auto& events = recorder_.events();
+    EXPECT_EQ(events[0].width, 1024U);
+    EXPECT_EQ(events[0].height, 768U);
+    EXPECT_TRUE(events[1].focused);
+    EXPECT_FALSE(events[2].focused);
+    EXPECT_DOUBLE_EQ(events[5].x, -10.0);
+    EXPECT_DOUBLE_EQ(events[5].y, 20.0);
+    EXPECT_FLOAT_EQ(events[6].scale, 1.5F);
+    EXPECT_EQ(events[7].insets, (std::array{59.0F, 1.0F, 34.0F, 2.0F}));
+    EXPECT_EQ(Input::windowSize(), (std::pair{1024, 768}));
 }
 
-TEST_F(EventEmitterTest, EmitsEveryWindowStateTransition) {
-    // Before the refactor minimize/restore/move existed only on X11's dead callback path,
-    // and DPI / safe-area had no representation at all.
-    events_->windowClose();
-    events_->windowFocus(true);
-    events_->windowMinimize();
-    events_->windowRestore();
-    events_->windowMove(10, 20);
-    events_->windowDpiChanged(2.0F);
-    events_->windowSafeAreaChanged(59.0F, 0.0F, 34.0F, 0.0F);
-    drain();
-
-    const std::vector<ev::EventType> expected = {
-        ev::EventType::eWindowClose,
-        ev::EventType::eWindowFocus,
-        ev::EventType::eWindowMinimize,
-        ev::EventType::eWindowRestore,
-        ev::EventType::eWindowMove,
-        ev::EventType::eWindowDpiChanged,
-        ev::EventType::eWindowSafeAreaChanged,
-    };
-    EXPECT_EQ(listener_->types, expected);
-}
-
-// ---------------------------------------------------------------------------
-// Application lifecycle
-// ---------------------------------------------------------------------------
-
-TEST_F(EventEmitterTest, ApplicationLifecycleIsProcessScopedAndCarriesNoWindowId) {
-    // Static: no window instance involved, which is the point of the scope distinction.
+TEST_F(EventEmitterTest, ApplicationLifecycleCarriesNoWindowId) {
     EventEmitter::applicationLifecycle(ApplicationLifecycle::ePause);
     EventEmitter::applicationLifecycle(ApplicationLifecycle::eResume);
     EventEmitter::applicationLifecycle(ApplicationLifecycle::eLowMemory);
-    drain();
 
-    const std::vector<ev::EventType> expected = {
-        ev::EventType::eApplicationPause,
-        ev::EventType::eApplicationResume,
-        ev::EventType::eApplicationLowMemory,
-    };
-    EXPECT_EQ(listener_->types, expected);
-    for (const ev::WindowId id : listener_->window_ids) {
-        EXPECT_EQ(id, ev::kInvalidWindowId);
+    const Types expected = {EventType::eApplicationPause,
+                            EventType::eApplicationResume,
+                            EventType::eApplicationLowMemory};
+    EXPECT_EQ(recorder_.types(), expected);
+    for (const RecordedEvent& event : recorder_.events()) {
+        EXPECT_EQ(event.window_id, vne::events::kInvalidWindowId);
     }
 }
 
 }  // namespace
-}  // namespace vne::xwin
+}  // namespace vne::xwin::test

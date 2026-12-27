@@ -235,7 +235,7 @@ jobs:
       enable_coverage:           false
       warnings_as_errors:        true
       extra_cmake_flags:         "-DVNE_XWIN_ENABLE_WAYLAND=ON -DENABLE_IPO=OFF"
-      linux_extra_apt_packages: "pkg-config libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev"
+      linux_extra_apt_packages: "pkg-config libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev weston"
     secrets: inherit
 
   build-macos:

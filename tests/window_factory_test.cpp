@@ -3,107 +3,76 @@
  * Licensed under the Apache License, Version 2.0 (the "License")
  *
  * Author:    Ajeet Singh Yadav
- * Created:   April 2026
+ * Created:   December 2026
  *
  * Autodoc:   yes
- * Tests for src/vertexnova/xwin/window_factory.cpp (factory + desktop smoke via factory).
  * ----------------------------------------------------------------------
  */
 
 #include "vertexnova/xwin/window_factory.h"
-#include "vertexnova/xwin/xwin_types.h"
-
-#include <cstdlib>
-
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
 
 #include <gtest/gtest.h>
 
-using vne::xwin::WindowAPI;
-using vne::xwin::WindowFactory;
+#include <algorithm>
+#include <vector>
 
-class WindowFactoryTest : public ::testing::Test {};
-
-TEST_F(WindowFactoryTest, getBuildInfo) {
-    const std::string info = WindowFactory::getBuildInfo();
-    EXPECT_FALSE(info.empty());
-}
-
-TEST_F(WindowFactoryTest, NullBackendOpenWindow) {
-    auto mgr = WindowFactory::createWindowManager(WindowAPI::eNullWindow);
-    ASSERT_NE(mgr, nullptr);
-    EXPECT_TRUE(mgr->isInitialized());
-    auto w = mgr->openWindow("test", 64, 48);
-    ASSERT_NE(w, nullptr);
-    EXPECT_TRUE(w->isOpen());
-    EXPECT_EQ(w->getWindowAPI(), WindowAPI::eNullWindow);
-    mgr->shutdown();
-}
-
+namespace vne::xwin {
 namespace {
 
-[[maybe_unused]] bool try_desktop_smoke(WindowAPI api) {
-    auto mgr = WindowFactory::createWindowManager(api);
-    if (!mgr) {
-        return false;
-    }
-    auto w = mgr->openWindow("vnexwin_smoke", 32, 32);
-    if (!w || !w->isOpen()) {
-        mgr->shutdown();
-        return false;
-    }
+constexpr WindowAPI kAllApis[] = {WindowAPI::eNullWindow,
+                                  WindowAPI::eWin32Window,
+                                  WindowAPI::eCocoaWindow,
+                                  WindowAPI::eX11Window,
+                                  WindowAPI::eWaylandWindow,
+                                  WindowAPI::eIosUikitWindow,
+                                  WindowAPI::eAndroidSurfaceWindow,
+                                  WindowAPI::eWasmWindow};
 
-    mgr->processEvents();
-    w->resize(64, 48);
-    const auto handle = w->getNativeHandle();
-    EXPECT_EQ(handle.api, api);
-    (void)w->getDpiScale();
-    (void)w->getFramebufferWidth();
-    (void)w->getFramebufferHeight();
+bool isBuilt(WindowAPI api) {
+    const std::vector<WindowAPI> built = WindowFactory::getAvailableWindowAPIs();
+    return std::find(built.begin(), built.end(), api) != built.end();
+}
 
-    mgr->removeWindow(w);
-    mgr->shutdown();
-    return true;
+TEST(WindowFactoryTest, NullBackendIsAlwaysAvailable) {
+    EXPECT_TRUE(isBuilt(WindowAPI::eNullWindow));
+
+    const auto manager = WindowFactory::createWindowManager(WindowAPI::eNullWindow);
+
+    ASSERT_NE(manager, nullptr);
+    EXPECT_TRUE(manager->isInitialized());
+    EXPECT_EQ(manager->getWindowAPI(), WindowAPI::eNullWindow);
+    EXPECT_TRUE(WindowFactory::getLastError().empty());
+}
+
+TEST(WindowFactoryTest, DefaultBackendIsBuilt) {
+    EXPECT_TRUE(isBuilt(WindowFactory::getDefaultWindowAPI()));
+}
+
+TEST(WindowFactoryTest, BackendThatIsNotBuiltReturnsNullAndSaysWhich) {
+    for (const WindowAPI api : kAllApis) {
+        if (!isBuilt(api)) {
+            EXPECT_EQ(WindowFactory::createWindowManager(api), nullptr);
+            EXPECT_NE(WindowFactory::getLastError().find(toString(api)), std::string::npos);
+        }
+    }
+}
+
+TEST(WindowFactoryTest, SuccessClearsTheLastError) {
+    EXPECT_EQ(WindowFactory::createWindowManager(static_cast<WindowAPI>(-1)), nullptr);
+    EXPECT_FALSE(WindowFactory::getLastError().empty());
+
+    EXPECT_NE(WindowFactory::createWindowManager(WindowAPI::eNullWindow), nullptr);
+    EXPECT_TRUE(WindowFactory::getLastError().empty());
+}
+
+TEST(WindowFactoryTest, BuildInfoNamesTheVersionAndEveryBackend) {
+    const std::string info = WindowFactory::getBuildInfo();
+    ASSERT_FALSE(WindowFactory::getVersion().empty());
+    EXPECT_NE(info.find(WindowFactory::getVersion()), std::string::npos);
+    for (const WindowAPI api : WindowFactory::getAvailableWindowAPIs()) {
+        EXPECT_NE(info.find(toString(api)), std::string::npos);
+    }
 }
 
 }  // namespace
-
-TEST_F(WindowFactoryTest, DesktopLifecycleWhenBackendAvailable) {
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-    GTEST_SKIP() << "Desktop smoke targets macOS/Win/Linux hosts; iOS uses UIKit.";
-#endif
-
-#if defined(__APPLE__) && TARGET_OS_OSX
-    if (try_desktop_smoke(WindowAPI::eCocoaWindow)) {
-        return;
-    }
-#elif defined(_WIN32)
-    if (try_desktop_smoke(WindowAPI::eWin32Window)) {
-        return;
-    }
-#elif defined(__linux__)
-    const char* display = std::getenv("DISPLAY");
-    const char* wayland = std::getenv("WAYLAND_DISPLAY");
-    if (display != nullptr && display[0] != '\0') {
-        if (try_desktop_smoke(WindowAPI::eX11Window)) {
-            return;
-        }
-    }
-    if (wayland != nullptr && wayland[0] != '\0') {
-        if (try_desktop_smoke(WindowAPI::eWaylandWindow)) {
-            return;
-        }
-    }
-    if (try_desktop_smoke(WindowAPI::eX11Window)) {
-        return;
-    }
-    if (try_desktop_smoke(WindowAPI::eWaylandWindow)) {
-        return;
-    }
-#endif
-
-    GTEST_SKIP()
-        << "No desktop window backend initialized (not built, or no DISPLAY/WAYLAND_DISPLAY / Cocoa unavailable).";
-}
+}  // namespace vne::xwin

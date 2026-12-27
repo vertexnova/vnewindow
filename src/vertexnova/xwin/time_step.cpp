@@ -49,7 +49,9 @@ bool TimeStep::update() noexcept {
 
     double raw_delta = std::chrono::duration<double>(now - last_frame_time_).count();
     raw_delta = clampDeltaTime(raw_delta);
-    delta_time_ = smoothing_enabled_ ? calculateSmoothedDeltaTime(raw_delta) : raw_delta;
+    // Recorded either way: getAverageFrameRate() reads the history even when smoothing is off.
+    const double smoothed_delta = calculateSmoothedDeltaTime(raw_delta);
+    delta_time_ = smoothing_enabled_ ? smoothed_delta : raw_delta;
 
     last_frame_time_ = now;
     elapsed_time_ += delta_time_;
