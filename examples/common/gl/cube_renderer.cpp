@@ -49,7 +49,7 @@ constexpr std::size_t kVerticesPerFace = 6U;  // two triangles
 constexpr GLsizei kCubeVertexCount = static_cast<GLsizei>(kFaceCount * kVerticesPerFace);
 constexpr GLsizei kRectVertexCount = 6;
 constexpr float kCubeHalfSize = 0.7F;
-constexpr float kVerticalFov = 0.8F;  // radians
+constexpr float kFieldOfView = 0.8F;  // radians, across the narrower side
 constexpr float kNearPlane = 0.1F;
 constexpr float kFarPlane = 100.0F;
 constexpr float kMinMarkerThickness = 2.0F;
@@ -78,11 +78,16 @@ Matrix multiply(const Matrix& a, const Matrix& b) {
     return out;
 }
 
-Matrix perspective(float vertical_fov, float aspect, float near_plane, float far_plane) {
-    const float focal = 1.0F / std::tan(vertical_fov / 2.0F);
+/**
+ * @param fov The field of view across the narrower side, in radians. A tall pane keeps the cube as
+ *            wide as a wide pane keeps it high, so it fits in a portrait pane too.
+ */
+Matrix perspective(float fov, float aspect, float near_plane, float far_plane) {
+    const float focal = 1.0F / std::tan(fov / 2.0F);
+    const float narrow_scale = std::min(aspect, 1.0F);
     Matrix out{};
-    out[0] = focal / aspect;
-    out[5] = focal;
+    out[0] = focal * narrow_scale / aspect;
+    out[5] = focal * narrow_scale;
     out[10] = (far_plane + near_plane) / (near_plane - far_plane);
     out[11] = -1.0F;
     out[14] = 2.0F * far_plane * near_plane / (near_plane - far_plane);
@@ -263,7 +268,7 @@ void CubeRenderer::draw(WindowSize framebuffer, const PaneArea& area, const Cube
 
     glUseProgram(program_);
     glEnable(GL_DEPTH_TEST);
-    const Matrix transform = multiply(perspective(kVerticalFov, width / height, kNearPlane, kFarPlane),
+    const Matrix transform = multiply(perspective(kFieldOfView, width / height, kNearPlane, kFarPlane),
                                       view(frame.yaw, frame.pitch, frame.distance));
     glUniformMatrix4fv(transform_location_, 1, GL_FALSE, transform.data());
     glBindVertexArray(cube_array_);
