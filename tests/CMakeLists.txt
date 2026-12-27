@@ -100,6 +100,10 @@ function(vne_xwin_add_tests target)
             XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.vertexnova.vnewindow.${target}"
         )
     endif()
+    # MSVC flags std::getenv() as unsafe (C4996), which is an error with WARNINGS_AS_ERRORS.
+    if(MSVC)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
     # Shared build + MSVC: STL in headers from exported types (same pattern as vneio tests).
     if(MSVC AND VNE_XWIN_LIB_TYPE STREQUAL "shared")
         target_compile_options(${target} PRIVATE /wd4251 /wd4275)

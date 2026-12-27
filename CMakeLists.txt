@@ -101,6 +101,12 @@ if(NOT VNE_XWIN_LIB_TYPE STREQUAL "static" AND NOT VNE_XWIN_LIB_TYPE STREQUAL "s
     message(FATAL_ERROR
         "VNE_XWIN_LIB_TYPE must be 'static' or 'shared'. Got: ${VNE_XWIN_LIB_TYPE}")
 endif()
+# A web page loads one wasm module, so the libraries are linked into it as .a files (as vnelogging does).
+# Older Emscripten versions did this silently; newer ones build real .so files, and linking them fails.
+if(EMSCRIPTEN AND VNE_XWIN_LIB_TYPE STREQUAL "shared")
+    message(STATUS "VneCrossWindow: Emscripten builds are always static; using VNE_XWIN_LIB_TYPE=static")
+    set(VNE_XWIN_LIB_TYPE "static" CACHE STRING "Library type for vne::xwin: static or shared (one per build)" FORCE)
+endif()
 if(VNE_XWIN_LIB_TYPE STREQUAL "shared")
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
     message(STATUS "VneCrossWindow: VNE_XWIN_LIB_TYPE=shared -> CMAKE_POSITION_INDEPENDENT_CODE=ON (before deps)")
