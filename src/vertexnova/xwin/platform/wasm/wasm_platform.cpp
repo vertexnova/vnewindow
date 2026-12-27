@@ -32,22 +32,24 @@ EM_JS(int, vne_xwin_screen_height, (), { return (typeof screen != 'undefined') ?
 /*
  * A page may only read the system clipboard asynchronously, or synchronously inside a paste event.
  * So the text is kept here: every paste into the page (Ctrl+V or Cmd+V) and every write by the
- * program replace it, and a copy event (Ctrl+C or Cmd+C) on a canvas hands it to the system.
+ * program replace it, and a copy event (Ctrl+C or Cmd+C) on a canvas hands it to the system. Empty
+ * text counts once set; until then a copy keeps the browser's own behavior.
  */
 EM_JS(void, vne_xwin_clipboard_connect, (), {
     if (typeof document == 'undefined' || Module.vneClipboard) {
         return;
     }
-    var clipboard = { text: "" };
+    var clipboard = { text: "", hasText: false };
     clipboard.onPaste = function(event) {
-        var text = event.clipboardData ? event.clipboardData.getData('text/plain') : "";
-        if (text) {
-            clipboard.text = text;
+        // A paste without text, such as an image, leaves no text to read back.
+        if (event.clipboardData) {
+            clipboard.text = event.clipboardData.getData('text/plain');
+            clipboard.hasText = true;
         }
     };
     clipboard.onCopy = function(event) {
         var target = document.activeElement;
-        if (clipboard.text && event.clipboardData && target && target.tagName == 'CANVAS') {
+        if (clipboard.hasText && event.clipboardData && target && target.tagName == 'CANVAS') {
             event.clipboardData.setData('text/plain', clipboard.text);
             event.preventDefault();
         }
@@ -68,6 +70,7 @@ EM_JS(void, vne_xwin_clipboard_set, (const char* utf8), {
     var text = UTF8ToString(utf8);
     if (Module.vneClipboard) {
         Module.vneClipboard.text = text;
+        Module.vneClipboard.hasText = true;
     }
     // Works while the page has the focus; Safari also wants a key press or click just before.
     if (typeof navigator != 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {

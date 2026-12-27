@@ -18,7 +18,7 @@
  *   1 - no title bar and borders   2 - fixed size      3 - size limits, 300x200 to 800x600
  *   4 - starts maximized           5 - always on top   6 - opens without taking the focus
  *
- * C closes the focused window, ESC quits.
+ * C closes the focused option window (the main window stays), ESC quits.
  */
 
 #include "common/example.h"
@@ -64,7 +64,7 @@ class WindowOptionsExample final : public vne::xwin::examples::IExample {
             VNE_LOG_WARN << "This backend hosts a single window, so there is nothing to open.";
         }
         VNE_LOG_INFO << "Keys: 1=undecorated  2=fixed size  3=size limits  4=maximized  5=on top  6=unfocused";
-        VNE_LOG_INFO << "      C=close the focused window  ESC=quit";
+        VNE_LOG_INFO << "      C=close the focused option window  ESC=quit";
         return true;
     }
 

@@ -31,6 +31,7 @@
 #include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_manager.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -81,9 +82,11 @@ class GlResizeCanvasExample final : public examples::IExample {
         const auto& window = view_->window();
         if (is_animating_) {
             seconds_ += dt_seconds;
+            // A window that starts narrower than kMinWidth animates from its own width.
+            const std::uint32_t min_width = std::min(kMinWidth, full_size_.width);
             const auto width = static_cast<std::uint32_t>(
-                std::lround(static_cast<float>(kMinWidth)
-                            + static_cast<float>(full_size_.width - kMinWidth) * widthFraction(seconds_)));
+                std::lround(static_cast<float>(min_width)
+                            + static_cast<float>(full_size_.width - min_width) * widthFraction(seconds_)));
             if (width != requested_width_) {
                 requested_width_ = width;
                 window->resize(width, full_size_.height);

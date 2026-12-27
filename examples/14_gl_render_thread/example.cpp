@@ -301,7 +301,9 @@ class GlRenderThreadExample final : public examples::IExample {
         }
         if (scene.is_vsync_on != state.is_vsync_on) {
             state.is_vsync_on = scene.is_vsync_on;
-            state.view->setVSync(state.is_vsync_on);
+            if (!state.view->setVSync(state.is_vsync_on)) {
+                VNE_LOG_INFO << "[render] vsync cannot be changed here; the system decides it";
+            }
         }
         if (!scene.is_dragging) {
             state.spin += seconds * examples::kSpinRadiansPerSecond;
