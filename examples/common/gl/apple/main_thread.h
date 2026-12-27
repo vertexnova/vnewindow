@@ -1,0 +1,49 @@
+#pragma once
+/* ---------------------------------------------------------------------
+ * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
+ * Licensed under the Apache License, Version 2.0 (the "License")
+ *
+ * Author:    Ajeet Singh Yadav
+ * Created:   December 2026
+ *
+ * Autodoc:   yes
+ * ----------------------------------------------------------------------
+ */
+
+/**
+ * @file main_thread.h
+ *
+ * Main-thread hops for the Apple GL backends. AppKit and UIKit objects belong to the main thread,
+ * while a context may live on a render thread.
+ */
+
+#include <functional>
+#include <thread>
+
+namespace vne::xwin::examples::apple {
+
+/**
+ * @brief Runs @p task on the main thread and waits for it; on the main thread it runs at once.
+ *
+ * The task goes through the main run loop in its common modes, so it also runs during a live
+ * resize. The main thread has to keep that loop turning while a caller waits: when it joins such a
+ * caller, it does so with joinServicingMainThread().
+ *
+ * @threadsafe Callable from any thread.
+ */
+void runOnMainThreadSync(const std::function<void()>& task);
+
+/**
+ * @brief Runs @p task on the main thread: at once when called there, otherwise later, without waiting.
+ *
+ * @threadsafe Callable from any thread.
+ */
+void postToMainThread(std::function<void()> task);
+
+/**
+ * @brief Joins @p thread while the main run loop keeps turning, so the thread can finish a pending
+ *        runOnMainThreadSync() instead of waiting forever. Off the main thread this is a plain join().
+ */
+void joinServicingMainThread(std::thread& thread);
+
+}  // namespace vne::xwin::examples::apple

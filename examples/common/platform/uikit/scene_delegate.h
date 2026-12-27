@@ -6,22 +6,18 @@
  * Author:    Ajeet Singh Yadav
  * Created:   May 2026
  *
- * UIWindowSceneDelegate for vnewindow examples (visionOS).
- * Owns the ExampleRunner and CADisplayLink; creates the UIWindow inside
- * scene:willConnectToSession: as required by the UIScene lifecycle.
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
  */
 
-#if defined(VNE_PLATFORM_VISIONOS)
+/**
+ * @file scene_delegate.h
+ *
+ * Window scene delegate for iOS and visionOS. Owns the ExampleRunner and the CADisplayLink that
+ * ticks it, and adopts the UIWindow the window library creates in scene:willConnectToSession:.
+ */
+
 #import <UIKit/UIKit.h>
-#else
-// Lint/editor fallback for environments without Apple SDK headers.
-@class UIWindow;
-@protocol UIWindowSceneDelegate
-@end
-@interface UIResponder
-@end
-#endif
 
 @interface ExampleSceneDelegate : UIResponder <UIWindowSceneDelegate>
 

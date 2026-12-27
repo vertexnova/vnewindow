@@ -10,6 +10,8 @@
  */
 
 /**
+ * @file example.cpp
+ *
  * 06_clipboard - Copy and paste text between this window and other applications.
  *
  * Out: press C here, then paste in a text editor.
@@ -19,24 +21,31 @@
  * Copying out works with C; if the browser refuses, press Ctrl+C (Cmd+C) after it.
  */
 
-#include "common/example_base.h"
+#include "common/example.h"
+#include "common/example_log.h"
 
+#include "vertexnova/events/events.h"
+#include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_manager.h"
 
-#include <vertexnova/events/events.h>
-#include <vertexnova/logging/logging.h>
-
 #include <cstdint>
+#include <memory>
 #include <string>
 
-class ClipboardExample final : public vne::xwin::examples::ExampleBase {
-   public:
-    vne::xwin::examples::ExampleConfig configure() override { return {"06 Clipboard - C copies, V pastes", 640, 400}; }
+namespace {
 
-    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
+namespace events = vne::events;
+
+class ClipboardExample final : public vne::xwin::examples::IExample {
+   public:
+    vne::xwin::examples::ExampleConfig configure() override {
+        return {.title = "06 Clipboard - C copies, V pastes", .width = 640U, .height = 400U};
+    }
+
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& manager) override {
         window_ = &window;
-        mgr_ = &mgr;
-        if (!mgr.getCapabilities().clipboard) {
+        manager_ = &manager;
+        if (!manager.getCapabilities().clipboard) {
             VNE_LOG_WARN << "This window system has no clipboard support; C and V do nothing.";
         }
         VNE_LOG_INFO << "Copy out: press C in this window, then paste in a text editor.";
@@ -48,26 +57,25 @@ class ClipboardExample final : public vne::xwin::examples::ExampleBase {
         return true;
     }
 
-    void onEvent(const vne::events::Event& event) override {
-        using vne::events::KeyCode;
-        if (event.type() != vne::events::EventType::eKeyPressed || mgr_ == nullptr
-            || !mgr_->getCapabilities().clipboard) {
+    void onEvent(const events::Event& event) override {
+        if (event.type() != events::EventType::eKeyPressed || manager_ == nullptr
+            || !manager_->getCapabilities().clipboard) {
             return;
         }
-        const KeyCode key = static_cast<const vne::events::KeyPressedEvent&>(event).keyCode();
-        if (key == KeyCode::eC) {
-            const std::string text = "Hello from vne::xwin, copy " + std::to_string(++copies_);
-            mgr_->setClipboardText(text);
+        const events::KeyCode key = static_cast<const events::KeyPressedEvent&>(event).keyCode();
+        if (key == events::KeyCode::eC) {
+            const std::string text = "Hello from vne::xwin, copy " + std::to_string(++copy_count_);
+            manager_->setClipboardText(text);
             report("Copied: " + text);
-        } else if (key == KeyCode::eV) {
-            const std::string text = mgr_->getClipboardText();
+        } else if (key == events::KeyCode::eV) {
+            const std::string text = manager_->getClipboardText();
             report(text.empty() ? "The clipboard holds no text" : "Pasted: " + text);
         }
     }
 
     void onShutdown() override {
         window_ = nullptr;
-        mgr_ = nullptr;
+        manager_ = nullptr;
     }
 
    private:
@@ -76,11 +84,13 @@ class ClipboardExample final : public vne::xwin::examples::ExampleBase {
         VNE_LOG_INFO << result;
     }
 
-    vne::xwin::Window* window_ = nullptr;
-    vne::xwin::WindowManager* mgr_ = nullptr;
-    std::uint32_t copies_ = 0U;
+    vne::xwin::Window* window_{nullptr};
+    vne::xwin::WindowManager* manager_{nullptr};
+    std::uint32_t copy_count_{0U};
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<vne::xwin::examples::IExample> createExample() {
     return std::make_unique<ClipboardExample>();
 }

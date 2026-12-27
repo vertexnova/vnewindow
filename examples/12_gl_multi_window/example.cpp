@@ -10,6 +10,8 @@
  */
 
 /**
+ * @file example.cpp
+ *
  * 12_gl_multi_window - Several windows rendering at once, one GL context each.
  *
  * Close any child while the others keep drawing: its context is released first, then the window
@@ -18,39 +20,67 @@
  * Controls: N - open a window, C - close the focused window, ESC - quit.
  */
 
-#include "common/example_base.h"
+#include "common/example.h"
+#include "common/example_log.h"
 #include "common/gl/cube_view.h"
 
+#include "vertexnova/events/events.h"
+#include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_descriptor.h"
 #include "vertexnova/xwin/window_factory.h"
 #include "vertexnova/xwin/window_manager.h"
 
-#include <vertexnova/events/events.h>
-#include <vertexnova/logging/logging.h>
-
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 
-class GlMultiWindowExample final : public vne::xwin::examples::ExampleBase {
+namespace {
+
+namespace events = vne::events;
+namespace examples = vne::xwin::examples;
+
+constexpr vne::xwin::WindowSize kChildSize{360U, 270U};
+
+/** Where children cascade from, and the step between them, in window units. */
+constexpr int kCascadeOrigin{120};
+constexpr int kCascadeStep{60};
+
+/** Spin of window n: kBaseSpin + kSpinStep * (n % kSpinVariants) radians per second. */
+constexpr float kBaseSpin{0.4F};
+constexpr float kSpinStep{0.3F};
+constexpr std::uint32_t kSpinVariants{4U};
+
+constexpr float kBorderPixels{2.0F};
+
+struct ClearColor {
+    float red{0.0F};
+    float green{0.0F};
+    float blue{0.0F};
+};
+
+constexpr std::array<ClearColor, 4> kColors{{
+    {.red = 0.10F, .green = 0.11F, .blue = 0.13F},
+    {.red = 0.22F, .green = 0.10F, .blue = 0.12F},
+    {.red = 0.09F, .green = 0.20F, .blue = 0.14F},
+    {.red = 0.10F, .green = 0.13F, .blue = 0.26F},
+}};
+
+class GlMultiWindowExample final : public examples::IExample {
    public:
-    vne::xwin::examples::ExampleConfig configure() override {
-        vne::xwin::examples::ExampleConfig config;
-        config.title = "12 GL Multi Window";
-        config.width = 640U;
-        config.height = 480U;
-        config.owns_rendering = true;
-        return config;
+    examples::ExampleConfig configure() override {
+        return {.title = "12 GL Multi Window", .width = 640U, .height = 480U, .has_own_renderer = true};
     }
 
-    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
-        mgr_ = &mgr;
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& manager) override {
+        manager_ = &manager;
         main_id_ = window.getId();
-        if (!addView(mgr.getPrimaryWindow())) {
+        if (!addView(manager.getPrimaryWindow())) {
             return false;
         }
-        if (!mgr.getCapabilities().multiple_windows) {
+        if (!manager.getCapabilities().multiple_windows) {
             VNE_LOG_INFO << "This backend hosts a single window; child windows are skipped.";
             return true;
         }
@@ -60,105 +90,125 @@ class GlMultiWindowExample final : public vne::xwin::examples::ExampleBase {
         return true;
     }
 
-    bool onFrame(float dt) override {
-        seconds_ += dt;
+    bool onFrame(float dt_seconds) override {
+        if (should_quit_) {
+            return false;
+        }
+        seconds_ += dt_seconds;
         for (const auto& [id, entry] : views_) {
             const auto& window = entry.view->window();
             if (!window->isOpen() || window->isMinimized()) {
                 continue;
             }
             // Each window turns at its own speed over its own color, so a stalled one stands out.
-            vne::xwin::examples::CubeFrame frame;
-            frame.yaw = seconds_ * (0.4F + 0.3F * static_cast<float>(entry.number % 4U));
-            const auto& color = kColors[entry.number % kColors.size()];
-            frame.clear_red = color[0];
-            frame.clear_green = color[1];
-            frame.clear_blue = color[2];
-            frame.border_pixels = 2.0F;
+            const ClearColor& color = kColors[entry.number % kColors.size()];
+            examples::CubeFrame frame;
+            frame.yaw = seconds_ * (kBaseSpin + kSpinStep * static_cast<float>(entry.number % kSpinVariants));
+            frame.clear_red = color.red;
+            frame.clear_green = color.green;
+            frame.clear_blue = color.blue;
+            frame.border_pixels = kBorderPixels;
             entry.view->render(frame);
         }
         return true;
     }
 
-    void onEvent(const vne::events::Event& event) override {
-        using vne::events::EventType;
-        if (event.type() == EventType::eWindowClose && event.windowId() != main_id_) {
-            removeView(event.windowId());
+    void onEvent(const events::Event& event) override {
+        using events::EventType;
+        if (manager_ == nullptr) {
             return;
         }
-        if (event.type() != EventType::eKeyPressed || mgr_ == nullptr) {
-            return;
-        }
-        const auto key = static_cast<const vne::events::KeyPressedEvent&>(event).keyCode();
-        if (key == vne::events::KeyCode::eN && mgr_->getCapabilities().multiple_windows) {
-            openChild();
-        } else if (key == vne::events::KeyCode::eC) {
-            if (const auto focused = mgr_->getFocusedWindow()) {
-                removeView(focused->getId());
+        if (event.type() == EventType::eWindowClose) {
+            // The runner ends the example when the main window closes.
+            if (event.windowId() != main_id_) {
+                removeView(event.windowId());
             }
+            return;
+        }
+        if (event.type() != EventType::eKeyPressed) {
+            return;
+        }
+        const events::KeyCode key = static_cast<const events::KeyPressedEvent&>(event).keyCode();
+        if (key == events::KeyCode::eN && manager_->getCapabilities().multiple_windows) {
+            openChild();
+        } else if (key == events::KeyCode::eC) {
+            closeFocused();
         }
     }
 
     void onShutdown() override {
         views_.clear();
-        mgr_ = nullptr;
+        manager_ = nullptr;
     }
 
    private:
     struct Entry {
-        std::unique_ptr<vne::xwin::examples::CubeView> view;
-        std::uint32_t number = 0U;
+        std::unique_ptr<examples::CubeView> view;
+        std::uint32_t number{0U};
     };
 
-    static constexpr std::array<std::array<float, 3>, 4> kColors = {
-        {{0.10F, 0.11F, 0.13F}, {0.22F, 0.10F, 0.12F}, {0.09F, 0.20F, 0.14F}, {0.10F, 0.13F, 0.26F}}};
-
-    bool addView(const std::shared_ptr<vne::xwin::Window>& window) {
-        auto view = vne::xwin::examples::CubeView::create(window);
+    [[nodiscard]] bool addView(const std::shared_ptr<vne::xwin::Window>& window) {
+        std::unique_ptr<examples::CubeView> view = examples::CubeView::create(window);
         if (!view) {
             return false;
         }
         view->setVSync(false);  // The loop paces the frames; several waiting swaps would add up.
-        views_[window->getId()] = {std::move(view), opened_++};
+        views_[window->getId()] = Entry{.view = std::move(view), .number = open_count_++};
         return true;
     }
 
     void openChild() {
-        const int number = static_cast<int>(opened_);
-        vne::xwin::WindowDescriptor descriptor("12 GL Window " + std::to_string(number), 360U, 270U);
-        descriptor.position = {120 + 60 * number, 120 + 60 * number};
-        const auto child = mgr_->openWindow(descriptor);
+        const int number = static_cast<int>(open_count_);
+        vne::xwin::WindowDescriptor descriptor("12 GL Window " + std::to_string(number),
+                                               kChildSize.width,
+                                               kChildSize.height);
+        descriptor.position = {kCascadeOrigin + kCascadeStep * number, kCascadeOrigin + kCascadeStep * number};
+        const std::shared_ptr<vne::xwin::Window> child = manager_->openWindow(descriptor);
         if (!child) {
             VNE_LOG_WARN << "openWindow failed: " << vne::xwin::WindowFactory::getLastError();
             return;
         }
         if (!addView(child)) {
-            mgr_->removeWindow(child);
+            manager_->removeWindow(child);
             return;
         }
         VNE_LOG_INFO << "Opened window " << number << ", " << views_.size() << " rendering";
     }
 
-    void removeView(vne::events::WindowId id) {
-        if (mgr_ == nullptr) {
+    void closeFocused() {
+        const std::shared_ptr<vne::xwin::Window> focused = manager_->getFocusedWindow();
+        if (!focused) {
             return;
         }
-        const auto window = mgr_->findWindow(id);
-        // Release what draws into the window before the window is destroyed.
+        if (focused->getId() == main_id_) {
+            // The runner still uses the main window, so the example ends instead of removing it.
+            VNE_LOG_INFO << "Closing the main window - the example exits.";
+            should_quit_ = true;
+            return;
+        }
+        removeView(focused->getId());
+    }
+
+    void removeView(events::WindowId id) {
+        const std::shared_ptr<vne::xwin::Window> window = manager_->findWindow(id);
+        // The view holds a context on the window, so it goes first.
         views_.erase(id);
         if (window) {
-            mgr_->removeWindow(window);
+            manager_->removeWindow(window);
         }
         VNE_LOG_INFO << "Closed a window, " << views_.size() << " rendering";
     }
 
-    vne::xwin::WindowManager* mgr_ = nullptr;
-    std::map<vne::events::WindowId, Entry> views_;
-    vne::events::WindowId main_id_ = 0U;
-    std::uint32_t opened_ = 0U;
-    float seconds_ = 0.0F;
+    vne::xwin::WindowManager* manager_{nullptr};
+    std::map<events::WindowId, Entry> views_;
+    events::WindowId main_id_{0U};
+    std::uint32_t open_count_{0U};
+    float seconds_{0.0F};
+    bool should_quit_{false};
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<examples::IExample> createExample() {
     return std::make_unique<GlMultiWindowExample>();
 }

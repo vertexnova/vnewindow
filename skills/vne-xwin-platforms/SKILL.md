@@ -28,7 +28,7 @@ nothing.
 | `.../platform/uikit/` | iOS / visionOS UIKit (`.mm`) |
 | `.../platform/android/` | `ANativeWindow` |
 | `.../platform/wasm/` | Emscripten canvas |
-| `examples/` | Cross-platform `ExampleBase` programs |
+| `examples/` | Cross-platform `IExample` programs |
 
 CMake backend toggles live in `src/vertexnova/xwin/CMakeLists.txt`
 (`VNE_XWIN_ENABLE_*`). Do not enable a backend on the wrong OS.

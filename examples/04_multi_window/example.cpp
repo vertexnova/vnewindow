@@ -10,178 +10,135 @@
  */
 
 /**
- * 04_multi_window - multi-window management and event routing demo.
+ * @file example.cpp
  *
- * Opens a primary window plus optional child windows. Every event is logged with
- * the window id and title, resolved via WindowManager::findWindow().
+ * 04_multi_window - Several windows and where their events go.
+ *
+ * Opens a main window and child windows. Every event is logged with the id and title of the
+ * window that produced it.
  *
  * Controls:
- *   N - open a child window
- *   F - focus next window
- *   P - set focused window as primary
- *   C - close focused window
+ *   N   - open a child window
+ *   F   - focus the next window
+ *   P   - set the focused window as primary
+ *   C   - close the focused window; on the main window this quits
  *   ESC - quit (handled by ExampleRunner)
  */
 
-#include "common/example_base.h"
-#include "common/window_painter.h"
+#include "common/clear_pass.h"
+#include "common/describe.h"
+#include "common/example.h"
+#include "common/example_log.h"
 
 #include "vertexnova/events/events.h"
+#include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_descriptor.h"
-
-#include <vertexnova/logging/logging.h>
+#include "vertexnova/xwin/window_manager.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <iomanip>
 #include <memory>
-#include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
-#include <vector>
 
 namespace {
 
-std::string windowTag(vne::xwin::WindowManager* mgr,
-                      vne::events::WindowId id,
-                      const std::unordered_map<vne::events::WindowId, std::string>& titles) {
-    std::ostringstream ss;
-    ss << "[win=" << static_cast<std::uint32_t>(id);
-    const auto it = titles.find(id);
-    if (it != titles.end()) {
-        ss << " title=\"" << it->second << "\"";
-    } else if (mgr) {
-        const auto w = mgr->findWindow(id);
-        if (w) {
-            ss << " title=\"(unknown)\"";
-        } else {
-            ss << " title=\"?\"";
-        }
-    }
-    ss << "]";
-    return ss.str();
-}
+namespace events = vne::events;
+using vne::xwin::examples::ClearPass;
 
-const char* keyLabel(vne::events::KeyCode key) {
-    using vne::events::KeyCode;
-    switch (key) {
-        case KeyCode::eN:
-            return "N";
-        case KeyCode::eF:
-            return "F";
-        case KeyCode::eP:
-            return "P";
-        case KeyCode::eC:
-            return "C";
-        default:
-            break;
-    }
-    const int code = static_cast<int>(key);
-    if (code >= 32 && code <= 126) {
-        static thread_local char buf[2] = {};
-        buf[0] = static_cast<char>(code);
-        return buf;
-    }
-    return "Key";
-}
+constexpr std::string_view kMainTitle{"04 Multi-Window"};
 
-}  // namespace
+/** Size of each child window. */
+constexpr vne::xwin::WindowSize kChildSize{400U, 300U};
 
-class MultiWindowExample final : public vne::xwin::examples::ExampleBase {
+/** Offset of the first child from the main window, and between children, in window units. */
+constexpr int kCascadeStep{40};
+
+/**
+ * Where children cascade from when the main window reports (0, 0). On the web the page shell
+ * leaves fill mode and places the main panel at this point.
+ */
+constexpr int kFallbackOrigin{24};
+
+class MultiWindowExample final : public vne::xwin::examples::IExample {
    public:
-    vne::xwin::examples::ExampleConfig configure() override { return {"Multi-Window Demo", 640, 480}; }
+    vne::xwin::examples::ExampleConfig configure() override {
+        return {.title = std::string{kMainTitle}, .width = 640U, .height = 480U};
+    }
 
-    bool onInit(vne::xwin::Window& main, vne::xwin::WindowManager& mgr) override {
-        mgr_ = &mgr;
-        main_ = mgr.getPrimaryWindow();
-        titles_[main.getId()] = "Multi-Window Demo";
+    bool onInit(vne::xwin::Window& main, vne::xwin::WindowManager& manager) override {
+        manager_ = &manager;
+        main_ = manager.getPrimaryWindow();
+        titles_[main.getId()] = std::string{kMainTitle};
 
-        VNE_LOG_INFO << "=== Multi-Window Demo ===";
+        VNE_LOG_INFO << "=== " << kMainTitle << " ===";
         logWindowList("startup");
         logHelp();
 
-        if (!mgr.getCapabilities().multiple_windows) {
+        if (!manager.getCapabilities().multiple_windows) {
             VNE_LOG_INFO << "This backend hosts a single window; child windows are skipped.";
             return true;
         }
-        if (mgr.getWindowAPI() == vne::xwin::WindowAPI::eWasmWindow) {
-            VNE_LOG_INFO << "Web: multiple panels inside #vne-desktop (click a panel to focus, then type).";
+        if (manager.getWindowAPI() == vne::xwin::WindowAPI::eWasmWindow) {
+            VNE_LOG_INFO << "Web: each window is a panel inside #vne-desktop; click a panel to focus it, then type.";
         }
         openChild();
         openChild();
         if (main_) {
-            mgr.focusWindow(main_);
+            manager.focusWindow(main_);
         }
         return true;
     }
 
-    void onEvent(const vne::events::Event& event) override {
-        using namespace vne::events;
-
-        const std::string tag = windowTag(mgr_, event.windowId(), titles_);
+    void onEvent(const events::Event& event) override {
+        using events::EventType;
+        const std::string tag = windowTag(event.windowId());
 
         switch (event.type()) {
             case EventType::eKeyPressed: {
-                const auto* e = dynamic_cast<const KeyPressedEvent*>(&event);
-                if (!e) {
-                    return;
-                }
-                VNE_LOG_INFO << tag << " [KEY] DOWN " << keyLabel(e->keyCode());
-                handleCommand(e->keyCode());
+                const auto& key = static_cast<const events::KeyPressedEvent&>(event);
+                VNE_LOG_INFO << tag << " [KEY] DOWN " << vne::xwin::examples::describe(key.keyCode());
+                handleCommand(key.keyCode());
                 return;
             }
             case EventType::eKeyReleased: {
-                const auto* e = dynamic_cast<const KeyReleasedEvent*>(&event);
-                if (!e) {
-                    return;
-                }
-                VNE_LOG_INFO << tag << " [KEY] UP " << keyLabel(e->keyCode());
+                const auto& key = static_cast<const events::KeyReleasedEvent&>(event);
+                VNE_LOG_INFO << tag << " [KEY] UP " << vne::xwin::examples::describe(key.keyCode());
                 return;
             }
             case EventType::eMouseButtonPressed: {
-                const auto* e = dynamic_cast<const MouseButtonPressedEvent*>(&event);
-                if (!e) {
-                    return;
-                }
-                VNE_LOG_INFO << tag << " [MOUSE] BTN DOWN at (" << std::fixed << std::setprecision(0) << e->x() << ", "
-                             << e->y() << ")";
+                const auto& button = static_cast<const events::MouseButtonPressedEvent&>(event);
+                VNE_LOG_INFO << tag << " [MOUSE] BTN DOWN at (" << std::fixed << std::setprecision(0) << button.x()
+                             << ", " << button.y() << ")";
                 return;
             }
             case EventType::eMouseMoved: {
-                const auto* e = dynamic_cast<const MouseMovedEvent*>(&event);
-                if (!e || !Input::isMouseButtonPressed(0)) {
+                if (!events::Input::isMouseButtonPressed(static_cast<int>(events::MouseButton::eLeft))) {
                     return;
                 }
-                VNE_LOG_INFO << tag << " [MOUSE] DRAG at (" << std::fixed << std::setprecision(0) << e->x() << ", "
-                             << e->y() << ")";
+                const auto& moved = static_cast<const events::MouseMovedEvent&>(event);
+                VNE_LOG_INFO << tag << " [MOUSE] DRAG at (" << std::fixed << std::setprecision(0) << moved.x() << ", "
+                             << moved.y() << ")";
                 return;
             }
             case EventType::eWindowFocus: {
-                const auto* e = dynamic_cast<const WindowFocusEvent*>(&event);
-                if (!e) {
-                    return;
-                }
-                VNE_LOG_INFO << tag << " [WINDOW] FOCUS " << (e->focused() ? "gained" : "lost");
+                const auto& focus = static_cast<const events::WindowFocusEvent&>(event);
+                VNE_LOG_INFO << tag << " [WINDOW] FOCUS " << (focus.focused() ? "gained" : "lost");
                 return;
             }
-            case EventType::eWindowClose: {
+            case EventType::eWindowClose:
                 VNE_LOG_INFO << tag << " [WINDOW] CLOSE";
-                titles_.erase(event.windowId());
-                // A closed window is only hidden until the application removes it. A renderer would
-                // release its surface first. The main window is left to the runner.
-                if (mgr_ && main_ && event.windowId() != main_->getId()) {
-                    painters_.erase(event.windowId());
-                    mgr_->removeWindow(mgr_->findWindow(event.windowId()));
-                    logWindowList("after close");
+                // A closed window stays hidden until the application removes it. The runner owns
+                // the main window and ends the example when it closes.
+                if (!isMain(event.windowId())) {
+                    closeChild(event.windowId());
                 }
                 return;
-            }
             case EventType::eWindowResize: {
-                const auto* e = dynamic_cast<const WindowResizeEvent*>(&event);
-                if (!e) {
-                    return;
-                }
-                VNE_LOG_INFO << tag << " [WINDOW] RESIZE " << e->width() << "x" << e->height();
+                const auto& resize = static_cast<const events::WindowResizeEvent&>(event);
+                VNE_LOG_INFO << tag << " [WINDOW] RESIZE " << resize.width() << "x" << resize.height();
                 return;
             }
             default:
@@ -189,34 +146,44 @@ class MultiWindowExample final : public vne::xwin::examples::ExampleBase {
         }
     }
 
-    bool onFrame(float /*dt*/) override {
-        for (const auto& [id, painter] : painters_) {
-            painter->paint();
+    bool onFrame(float /*dt_seconds*/) override {
+        if (should_quit_) {
+            return false;
+        }
+        for (const auto& [id, pass] : clear_passes_) {
+            pass->render();
         }
         return true;
     }
 
     void onShutdown() override {
         logWindowList("shutdown");
-        painters_.clear();
+        clear_passes_.clear();
         main_.reset();
-        mgr_ = nullptr;
+        manager_ = nullptr;
     }
 
    private:
-    void handleCommand(vne::events::KeyCode key) {
-        using vne::events::KeyCode;
+    [[nodiscard]] bool isMain(events::WindowId id) const { return main_ && main_->getId() == id; }
+
+    [[nodiscard]] std::string windowTag(events::WindowId id) const {
+        const auto found = titles_.find(id);
+        const std::string_view title = found != titles_.end() ? std::string_view{found->second} : "(closed)";
+        return "[win=" + std::to_string(static_cast<std::uint32_t>(id)) + " title=\"" + std::string{title} + "\"]";
+    }
+
+    void handleCommand(events::KeyCode key) {
         switch (key) {
-            case KeyCode::eN:
+            case events::KeyCode::eN:
                 openChild();
                 break;
-            case KeyCode::eF:
+            case events::KeyCode::eF:
                 cycleFocus();
                 break;
-            case KeyCode::eP:
+            case events::KeyCode::eP:
                 setPrimaryFocused();
                 break;
-            case KeyCode::eC:
+            case events::KeyCode::eC:
                 closeFocused();
                 break;
             default:
@@ -224,30 +191,25 @@ class MultiWindowExample final : public vne::xwin::examples::ExampleBase {
         }
     }
 
-    void logHelp() const {
+    static void logHelp() {
         VNE_LOG_INFO << "Controls: N=new  F=focus next  P=set primary  C=close focused  ESC=quit";
-        VNE_LOG_INFO << "Two demo child windows open at startup (cascaded). Press N for more.";
-        VNE_LOG_INFO << "Click/type in different windows to see event routing.";
+        VNE_LOG_INFO << "Two child windows open at startup, cascaded. Press N for more.";
+        VNE_LOG_INFO << "Click and type in different windows to see where the events go.";
     }
 
-    void logWindowList(const char* phase) const {
-        if (!mgr_) {
+    void logWindowList(std::string_view phase) const {
+        if (manager_ == nullptr) {
             return;
         }
-        const auto windows = mgr_->getWindows();
+        const auto windows = manager_->getWindows();
         VNE_LOG_INFO << "--- " << phase << " - windows: " << windows.size() << " ---";
-        const auto primary = mgr_->getPrimaryWindow();
-        const auto focused = mgr_->getFocusedWindow();
-        for (const auto& w : windows) {
-            if (!w) {
+        const auto primary = manager_->getPrimaryWindow();
+        const auto focused = manager_->getFocusedWindow();
+        for (const auto& window : windows) {
+            if (!window) {
                 continue;
             }
-            const auto id = w->getId();
-            std::string title = "Child";
-            const auto it = titles_.find(id);
-            if (it != titles_.end()) {
-                title = it->second;
-            }
+            const events::WindowId id = window->getId();
             std::string flags;
             if (primary && primary->getId() == id) {
                 flags += " primary";
@@ -255,123 +217,118 @@ class MultiWindowExample final : public vne::xwin::examples::ExampleBase {
             if (focused && focused->getId() == id) {
                 flags += " focused";
             }
-            VNE_LOG_INFO << "  [id=" << static_cast<std::uint32_t>(id) << " title=\"" << title << "\"" << flags << "]";
+            VNE_LOG_INFO << "  " << windowTag(id) << flags;
         }
     }
 
     void openChild() {
-        if (!mgr_) {
+        if (manager_ == nullptr) {
             return;
         }
+        const std::string title = "Child " + std::to_string(++child_count_);
+        vne::xwin::WindowDescriptor descriptor(title, kChildSize.width, kChildSize.height);
+        descriptor.focused = false;
 
-        const std::string title = "Child " + std::to_string(++child_counter_);
-        vne::xwin::WindowDescriptor desc(title, 400U, 300U);
-        desc.focused = false;
-
-        // Cascade so title bars stay visible. On WASM the shell exits fill-mode and
-        // places the primary at (24,24); keep children offset from that origin.
+        // Cascade, so every title bar stays visible.
         if (main_) {
-            const auto p = main_->getPosition();
-            const int base_x = (p.x == 0 && p.y == 0) ? 24 : p.x;
-            const int base_y = (p.x == 0 && p.y == 0) ? 24 : p.y;
-            const int offset = static_cast<int>(child_counter_) * 40;
-            desc.position = {base_x + offset, base_y + offset};
+            const vne::xwin::WindowPosition origin = main_->getPosition();
+            const bool has_origin = origin.x != 0 || origin.y != 0;
+            const int base_x = has_origin ? origin.x : kFallbackOrigin;
+            const int base_y = has_origin ? origin.y : kFallbackOrigin;
+            const int offset = static_cast<int>(child_count_) * kCascadeStep;
+            descriptor.position = {base_x + offset, base_y + offset};
         }
 
-        auto child = mgr_->openWindow(desc);
+        std::shared_ptr<vne::xwin::Window> child = manager_->openWindow(descriptor);
         if (!child) {
-            VNE_LOG_WARN << "openWindow(\"" << title
-                         << "\") failed - multi-window may be unsupported on this platform.";
+            VNE_LOG_WARN << "openWindow(\"" << title << "\") failed; this platform may host one window only.";
             return;
         }
-
         titles_[child->getId()] = title;
-        painters_.emplace(child->getId(), std::make_unique<vne::xwin::examples::WindowPainter>(child));
+        clear_passes_.emplace(child->getId(), std::make_unique<ClearPass>(child));
+        const vne::xwin::WindowPosition position = child->getPosition();
         VNE_LOG_INFO << "Opened " << title << " id=" << static_cast<std::uint32_t>(child->getId()) << " at ("
-                     << child->getPosition().x << ", " << child->getPosition().y << ")";
+                     << position.x << ", " << position.y << ")";
         logWindowList("after open");
     }
 
     void cycleFocus() {
-        if (!mgr_) {
+        if (manager_ == nullptr) {
             return;
         }
-        const auto windows = mgr_->getWindows();
+        auto windows = manager_->getWindows();
+        std::erase_if(windows, [](const std::shared_ptr<vne::xwin::Window>& window) { return !window; });
         if (windows.size() <= 1U) {
             VNE_LOG_INFO << "Only one window open - nothing to focus.";
             return;
         }
-
-        const auto focused = mgr_->getFocusedWindow();
-        auto it = windows.begin();
+        const auto focused = manager_->getFocusedWindow();
+        auto next = windows.begin();
         if (focused) {
-            it = std::find_if(windows.begin(), windows.end(), [&](const std::shared_ptr<vne::xwin::Window>& w) {
-                return w && w->getId() == focused->getId();
-            });
-            if (it != windows.end()) {
-                ++it;
-                if (it == windows.end()) {
-                    it = windows.begin();
-                }
-            } else {
-                it = windows.begin();
+            const auto current =
+                std::find_if(windows.begin(), windows.end(), [&focused](const std::shared_ptr<vne::xwin::Window>& w) {
+                    return w->getId() == focused->getId();
+                });
+            if (current != windows.end() && std::next(current) != windows.end()) {
+                next = std::next(current);
             }
         }
-
-        while (it != windows.end() && !*it) {
-            ++it;
-        }
-        if (it == windows.end() || !*it) {
-            return;
-        }
-
         // The window system answers later, with a focus event.
-        mgr_->focusWindow(*it);
-        VNE_LOG_INFO << "Asked to focus id=" << static_cast<std::uint32_t>((*it)->getId());
+        manager_->focusWindow(*next);
+        VNE_LOG_INFO << "Asked to focus id=" << static_cast<std::uint32_t>((*next)->getId());
     }
 
     void setPrimaryFocused() {
-        if (!mgr_) {
+        if (manager_ == nullptr) {
             return;
         }
-        const auto focused = mgr_->getFocusedWindow();
+        const auto focused = manager_->getFocusedWindow();
         if (!focused) {
             VNE_LOG_INFO << "No focused window.";
             return;
         }
-        mgr_->setPrimaryWindow(focused);
+        manager_->setPrimaryWindow(focused);
         VNE_LOG_INFO << "Primary set to id=" << static_cast<std::uint32_t>(focused->getId());
         logWindowList("after set primary");
     }
 
     void closeFocused() {
-        if (!mgr_) {
+        if (manager_ == nullptr) {
             return;
         }
-        const auto focused = mgr_->getFocusedWindow();
+        const auto focused = manager_->getFocusedWindow();
         if (!focused) {
             VNE_LOG_INFO << "No focused window to close.";
             return;
         }
-        if (main_ && focused->getId() == main_->getId()) {
-            VNE_LOG_INFO << "Closing primary window - app will exit.";
+        if (isMain(focused->getId())) {
+            // The runner still draws into the main window, so the example ends instead of removing it.
+            VNE_LOG_INFO << "Closing the main window - the example exits.";
+            should_quit_ = true;
+            return;
         }
+        closeChild(focused->getId());
+    }
 
-        const auto id = focused->getId();
+    void closeChild(events::WindowId id) {
         VNE_LOG_INFO << "Closing id=" << static_cast<std::uint32_t>(id);
-        painters_.erase(id);
-        mgr_->removeWindow(focused);
+        // The pass holds a context on the window, so it goes first.
+        clear_passes_.erase(id);
+        manager_->removeWindow(manager_->findWindow(id));
         titles_.erase(id);
         logWindowList("after close");
     }
 
-    vne::xwin::WindowManager* mgr_ = nullptr;
+    vne::xwin::WindowManager* manager_{nullptr};
     std::shared_ptr<vne::xwin::Window> main_;
-    std::unordered_map<vne::events::WindowId, std::string> titles_;
-    std::unordered_map<vne::events::WindowId, std::unique_ptr<vne::xwin::examples::WindowPainter>> painters_;
-    std::uint32_t child_counter_ = 0U;
+    std::unordered_map<events::WindowId, std::string> titles_;
+    std::unordered_map<events::WindowId, std::unique_ptr<ClearPass>> clear_passes_;
+    std::uint32_t child_count_{0U};
+    bool should_quit_{false};
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<vne::xwin::examples::IExample> createExample() {
     return std::make_unique<MultiWindowExample>();
 }

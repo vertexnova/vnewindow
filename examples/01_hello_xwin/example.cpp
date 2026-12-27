@@ -10,28 +10,34 @@
  */
 
 /**
- * 01_hello_xwin - Minimal vne::xwin example.
+ * @file example.cpp
  *
- * Opens a native window for the current platform (Cocoa on macOS, UIKit on
- * iOS, X11/Wayland on Linux, Win32 on Windows) and logs build / version info.
- * On CI (null backend) the runner performs a clean smoke cycle and exits.
+ * 01_hello_xwin - The smallest vne::xwin example.
+ *
+ * Opens a native window for the current platform (Cocoa on macOS, UIKit on iOS, X11 or Wayland on
+ * Linux, Win32 on Windows) and logs build and version information. With the null backend on CI the
+ * runner completes one smoke cycle and exits.
  */
 
-#include "common/example_base.h"
+#include "common/example.h"
+#include "common/example_log.h"
 
 #include "vertexnova/xwin/window_factory.h"
-#include "vertexnova/xwin/xwin_version.h"
 #include "vertexnova/xwin/xwin_types.h"
+#include "vertexnova/xwin/xwin_version.h"
 
-#include <vertexnova/logging/logging.h>
+#include <memory>
 
-class HelloXwinExample final : public vne::xwin::examples::ExampleBase {
+namespace {
+
+class HelloXwinExample final : public vne::xwin::examples::IExample {
    public:
-    vne::xwin::examples::ExampleConfig configure() override { return {"Hello VneXWin", 800, 600}; }
+    vne::xwin::examples::ExampleConfig configure() override {
+        return {.title = "01 Hello VneXWin", .width = 800U, .height = 600U};
+    }
 
-    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& /*mgr*/) override {
-        using vne::xwin::WindowFactory;
-        VNE_LOG_INFO << "vne::xwin build: " << WindowFactory::getBuildInfo();
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& /*manager*/) override {
+        VNE_LOG_INFO << "vne::xwin build: " << vne::xwin::WindowFactory::getBuildInfo();
         VNE_LOG_INFO << "Version        : " << vne::xwin::libraryVersion();
         VNE_LOG_INFO << "Selected API   : " << vne::xwin::toString(window.getWindowAPI());
         VNE_LOG_INFO << "Window size    : " << window.getWidth() << "x" << window.getHeight();
@@ -39,12 +45,10 @@ class HelloXwinExample final : public vne::xwin::examples::ExampleBase {
         VNE_LOG_INFO << "Press ESC or close the window to exit.";
         return true;
     }
-
-    bool onFrame(float /*dt*/) override {
-        return true;  // keep running until ESC / close
-    }
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<vne::xwin::examples::IExample> createExample() {
     return std::make_unique<HelloXwinExample>();
 }

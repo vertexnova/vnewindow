@@ -10,110 +10,115 @@
  */
 
 /**
+ * @file example.cpp
+ *
  * 10_gl_cube - A renderer on top of vne::xwin.
  *
  * A spinning cube: drag to turn it, scroll to move closer. The white frame runs along the edge of
  * the framebuffer and the cross follows the pointer, so mistakes in size, DPI scale or coordinates
- * can be seen. The window keys of 03_window_state work here too, to check them against a live
- * swapchain; [V] toggles vsync. The frame time is in the title, and more is logged once a second.
+ * show. The window keys of 03_window_state work here too, to check them against a live swapchain;
+ * [V] toggles vsync. The frame time is in the title, and more is logged once a second.
  */
 
-#include "common/example_base.h"
+#include "common/example.h"
+#include "common/example_log.h"
+#include "common/gl/cube_animation.h"
 #include "common/gl/cube_view.h"
+#include "common/perf_stats.h"
 #include "common/window_controls.h"
 
+#include "vertexnova/events/events.h"
+#include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_manager.h"
 
-#include <vertexnova/events/events.h>
-#include <vertexnova/logging/logging.h>
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
+#include <array>
+#include <cstddef>
 #include <cstdio>
+#include <memory>
+#include <optional>
 #include <thread>
 
-class GlCubeExample final : public vne::xwin::examples::ExampleBase {
+namespace {
+
+namespace events = vne::events;
+namespace examples = vne::xwin::examples;
+
+class GlCubeExample final : public examples::IExample {
    public:
-    vne::xwin::examples::ExampleConfig configure() override {
-        vne::xwin::examples::ExampleConfig config;
-        config.title = "10 GL Cube";
-        config.width = 960U;
-        config.height = 640U;
-        config.cap_frame_rate = false;  // vsync sets the pace
-        config.owns_rendering = true;
-        return config;
+    examples::ExampleConfig configure() override {
+        return {.title = "10 GL Cube",
+                .width = 960U,
+                .height = 640U,
+                .should_cap_frame_rate = false,  // vsync sets the pace
+                .has_own_renderer = true};
     }
 
-    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
-        view_ = vne::xwin::examples::CubeView::create(mgr.getPrimaryWindow());
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& manager) override {
+        view_ = examples::CubeView::create(manager.getPrimaryWindow());
         if (!view_) {
             return false;
         }
         view_->setVSync(is_vsync_on_);
-        controls_.attach(window, mgr.getCapabilities());
-        controls_.logHelp();
+        controls_.attach(window, manager.getCapabilities());
+        examples::WindowControls::logHelp();
         VNE_LOG_INFO << "      [V] vsync; drag to turn the cube, scroll to zoom";
         return true;
     }
 
-    bool onFrame(float dt) override {
-        controls_.update(dt);
+    bool onFrame(float dt_seconds) override {
+        controls_.update(dt_seconds);
 
         const auto& window = view_->window();
         if (window->isMinimized() || !window->isVisible()) {
-            // Nothing to show, and a swap may not wait here.
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            // Nothing to show, and a swap may block here.
+            std::this_thread::sleep_for(examples::kIdlePause);
             return true;
         }
-
         if (!is_dragging_) {
-            frame_.yaw += dt * kSpinRadiansPerSecond;
+            frame_.yaw += dt_seconds * examples::kSpinRadiansPerSecond;
         }
-        frame_.border_pixels = std::max(2.0F, std::round(3.0F * window->getDpiScale()));
-        if (has_pointer_) {
-            frame_.marker = vne::xwin::examples::toFramebuffer(*window, pointer_x_, pointer_y_);
+        frame_.border_pixels = examples::borderPixelsFor(window->getDpiScale());
+        if (pointer_) {
+            frame_.marker = examples::toFramebuffer(*window, pointer_->x, pointer_->y);
         }
         stats_.add(view_->render(frame_), window->getFramebufferSize());
         updateTitle();
         return true;
     }
 
-    void onEvent(const vne::events::Event& event) override {
-        using vne::events::EventType;
+    void onEvent(const events::Event& event) override {
+        using events::EventType;
         controls_.onEvent(event);
 
         switch (event.type()) {
             case EventType::eKeyPressed:
-                if (static_cast<const vne::events::KeyPressedEvent&>(event).keyCode() == vne::events::KeyCode::eV) {
-                    is_vsync_on_ = !is_vsync_on_;
-                    const bool changed = view_ && view_->setVSync(is_vsync_on_);
-                    VNE_LOG_INFO << "-> vsync " << (is_vsync_on_ ? "on" : "off")
-                                 << (changed ? "" : "   (decided by the system here)");
+                if (static_cast<const events::KeyPressedEvent&>(event).keyCode() == events::KeyCode::eV) {
+                    toggleVSync();
                 }
                 break;
             case EventType::eMouseButtonPressed:
             case EventType::eMouseButtonReleased: {
-                const auto& button = static_cast<const vne::events::MouseButtonEvent&>(event);
-                if (button.button() == vne::events::MouseButton::eLeft) {
+                const auto& button = static_cast<const events::MouseButtonEvent&>(event);
+                if (button.button() == events::MouseButton::eLeft) {
                     is_dragging_ = event.type() == EventType::eMouseButtonPressed;
                 }
                 break;
             }
             case EventType::eMouseMoved: {
-                const auto& moved = static_cast<const vne::events::MouseMovedEvent&>(event);
+                const auto& moved = static_cast<const events::MouseMovedEvent&>(event);
                 movePointer(static_cast<float>(moved.x()), static_cast<float>(moved.y()));
                 break;
             }
             case EventType::eTouchPress: {
-                const auto& touch = static_cast<const vne::events::TouchPressEvent&>(event);
-                has_pointer_ = false;
+                // A new touch starts a drag where it lands, not from the last touch.
+                const auto& touch = static_cast<const events::TouchPressEvent&>(event);
+                pointer_.reset();
                 movePointer(static_cast<float>(touch.x()), static_cast<float>(touch.y()));
                 is_dragging_ = true;
                 break;
             }
             case EventType::eTouchMove: {
-                const auto& touch = static_cast<const vne::events::TouchMoveEvent&>(event);
+                const auto& touch = static_cast<const events::TouchMoveEvent&>(event);
                 movePointer(static_cast<float>(touch.x()), static_cast<float>(touch.y()));
                 break;
             }
@@ -121,9 +126,8 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
                 is_dragging_ = false;
                 break;
             case EventType::eMouseScrolled: {
-                const auto& scroll = static_cast<const vne::events::MouseScrolledEvent&>(event);
-                frame_.distance =
-                    std::clamp(frame_.distance * std::pow(0.9F, static_cast<float>(scroll.yOffset())), 2.0F, 20.0F);
+                const auto& scroll = static_cast<const events::MouseScrolledEvent&>(event);
+                frame_.distance = examples::zoomDistance(frame_.distance, static_cast<float>(scroll.yOffset()));
                 break;
             }
             default:
@@ -137,17 +141,19 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
     }
 
    private:
-    static constexpr float kSpinRadiansPerSecond = 0.6F;
-    static constexpr float kDragRadiansPerUnit = 0.01F;
+    void toggleVSync() {
+        is_vsync_on_ = !is_vsync_on_;
+        const bool is_applied = view_ && view_->setVSync(is_vsync_on_);
+        VNE_LOG_INFO << "-> vsync " << (is_vsync_on_ ? "on" : "off")
+                     << (is_applied ? "" : "   (decided by the system here)");
+    }
 
     void movePointer(float x, float y) {
-        if (is_dragging_ && has_pointer_) {
-            frame_.yaw += (x - pointer_x_) * kDragRadiansPerUnit;
-            frame_.pitch = std::clamp(frame_.pitch + (y - pointer_y_) * kDragRadiansPerUnit, -1.5F, 1.5F);
+        if (is_dragging_ && pointer_) {
+            frame_.yaw += (x - pointer_->x) * examples::kDragRadiansPerUnit;
+            frame_.pitch = examples::dragPitch(frame_.pitch, y - pointer_->y);
         }
-        pointer_x_ = x;
-        pointer_y_ = y;
-        has_pointer_ = true;
+        pointer_ = examples::CubeFrame::Point{x, y};
     }
 
     void updateTitle() {
@@ -155,27 +161,28 @@ class GlCubeExample final : public vne::xwin::examples::ExampleBase {
             return;
         }
         titled_ms_ = stats_.frameMs();
-        char title[96];
-        std::snprintf(title,
-                      sizeof(title),
+        constexpr std::size_t kTitleCapacity{96U};
+        std::array<char, kTitleCapacity> title{};
+        std::snprintf(title.data(),
+                      title.size(),
                       "10 GL Cube - %.2f ms, vsync %s",
                       static_cast<double>(titled_ms_),
                       is_vsync_on_ ? "on" : "off");
-        view_->window()->setTitle(title);
+        view_->window()->setTitle(title.data());
     }
 
-    std::unique_ptr<vne::xwin::examples::CubeView> view_;
-    vne::xwin::examples::WindowControls controls_;
-    vne::xwin::examples::CubeFrame frame_;
-    float pointer_x_ = 0.0F;
-    float pointer_y_ = 0.0F;
-    vne::xwin::examples::PerfStats stats_;
-    float titled_ms_ = 0.0F;
-    bool has_pointer_ = false;
-    bool is_dragging_ = false;
-    bool is_vsync_on_ = true;
+    std::unique_ptr<examples::CubeView> view_;
+    examples::WindowControls controls_;
+    examples::CubeFrame frame_;
+    examples::PerfStats stats_;
+    std::optional<examples::CubeFrame::Point> pointer_;  ///< In window units, once the pointer has moved
+    float titled_ms_{0.0F};
+    bool is_dragging_{false};
+    bool is_vsync_on_{true};
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<examples::IExample> createExample() {
     return std::make_unique<GlCubeExample>();
 }

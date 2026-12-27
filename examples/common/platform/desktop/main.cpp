@@ -2,17 +2,22 @@
  * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
  * Licensed under the Apache License, Version 2.0 (the "License")
  *
- * Desktop (macOS / Windows / Linux) entry point for vnewindow examples.
+ * Author:    Ajeet Singh Yadav
+ * Created:   May 2026
  *
- * This file is injected automatically by vne_add_example() for non-iOS
- * platforms. Example source files must NOT contain a main() function.
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
  */
 
-#include "common/example_runner.h"
+/**
+ * @file main.cpp
+ *
+ * Desktop entry point (macOS, Windows, Linux). vne_add_example() adds this file to every desktop
+ * example, so an example source defines createExample() and no main().
+ */
 
-// Declared in each example's example.cpp
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
+#include "common/example.h"
+#include "common/example_runner.h"
 
 int main() {
     vne::xwin::examples::ExampleRunner runner{createExample()};

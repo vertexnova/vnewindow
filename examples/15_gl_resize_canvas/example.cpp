@@ -10,6 +10,8 @@
  */
 
 /**
+ * @file example.cpp
+ *
  * 15_gl_resize_canvas - The window changes its width every frame while the cube renders.
  *
  * Like webgpu-samples/resizeCanvas: the width runs from 10 pixels to the start width and back every
@@ -19,51 +21,52 @@
  * Controls: Space - pause or resume the animation, ESC - quit.
  */
 
-#include "common/example_base.h"
+#include "common/example.h"
+#include "common/example_log.h"
+#include "common/gl/cube_animation.h"
 #include "common/gl/cube_view.h"
+#include "common/perf_stats.h"
 
+#include "vertexnova/events/events.h"
+#include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_manager.h"
 
-#include <vertexnova/events/events.h>
-#include <vertexnova/logging/logging.h>
-
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <thread>
 
 namespace {
 
-constexpr float kCycleSeconds = 3.0F;
-constexpr std::uint32_t kMinWidth = 10U;
-constexpr float kSpinRadiansPerSecond = 0.6F;
+namespace events = vne::events;
+namespace examples = vne::xwin::examples;
+
+constexpr float kCycleSeconds{3.0F};
+constexpr std::uint32_t kMinWidth{10U};
 
 /** 0 at both ends of the cycle, 1 halfway, easing in and out like CSS `ease`. */
-float widthFraction(float seconds) {
-    const float t = std::fmod(seconds, kCycleSeconds) / kCycleSeconds;
-    const float u = t < 0.5F ? 2.0F * t : 2.0F * (1.0F - t);
-    return u * u * (3.0F - 2.0F * u);
+[[nodiscard]] float widthFraction(float seconds) {
+    const float cycle_position = std::fmod(seconds, kCycleSeconds) / kCycleSeconds;
+    const float ramp = cycle_position < 0.5F ? 2.0F * cycle_position : 2.0F * (1.0F - cycle_position);
+    return ramp * ramp * (3.0F - 2.0F * ramp);  // smoothstep
 }
 
-}  // namespace
-
-class GlResizeCanvasExample final : public vne::xwin::examples::ExampleBase {
+class GlResizeCanvasExample final : public examples::IExample {
    public:
-    vne::xwin::examples::ExampleConfig configure() override {
-        vne::xwin::examples::ExampleConfig config;
-        config.title = "15 GL Resize Canvas";
-        config.width = 960U;
-        config.height = 600U;
-        config.cap_frame_rate = false;  // vsync sets the pace
-        config.owns_rendering = true;
-        return config;
+    examples::ExampleConfig configure() override {
+        return {.title = "15 GL Resize Canvas",
+                .width = 960U,
+                .height = 600U,
+                .should_cap_frame_rate = false,  // vsync sets the pace
+                .has_own_renderer = true};
     }
 
-    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
-        if (!mgr.getCapabilities().resize) {
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& manager) override {
+        if (!manager.getCapabilities().resize) {
             VNE_LOG_WARN << "This window system does not let a program resize its window.";
             return false;
         }
-        view_ = vne::xwin::examples::CubeView::create(mgr.getPrimaryWindow());
+        view_ = examples::CubeView::create(manager.getPrimaryWindow());
         if (!view_) {
             return false;
         }
@@ -74,10 +77,10 @@ class GlResizeCanvasExample final : public vne::xwin::examples::ExampleBase {
         return true;
     }
 
-    bool onFrame(float dt) override {
+    bool onFrame(float dt_seconds) override {
         const auto& window = view_->window();
         if (is_animating_) {
-            seconds_ += dt;
+            seconds_ += dt_seconds;
             const auto width = static_cast<std::uint32_t>(
                 std::lround(static_cast<float>(kMinWidth)
                             + static_cast<float>(full_size_.width - kMinWidth) * widthFraction(seconds_)));
@@ -87,18 +90,18 @@ class GlResizeCanvasExample final : public vne::xwin::examples::ExampleBase {
             }
         }
         if (window->isMinimized() || !window->isVisible()) {
+            std::this_thread::sleep_for(examples::kIdlePause);
             return true;
         }
-
-        frame_.yaw += dt * kSpinRadiansPerSecond;
-        frame_.border_pixels = std::max(2.0F, std::round(3.0F * window->getDpiScale()));
+        frame_.yaw += dt_seconds * examples::kSpinRadiansPerSecond;
+        frame_.border_pixels = examples::borderPixelsFor(window->getDpiScale());
         stats_.add(view_->render(frame_), window->getFramebufferSize());
         return true;
     }
 
-    void onEvent(const vne::events::Event& event) override {
-        if (event.type() == vne::events::EventType::eKeyPressed
-            && static_cast<const vne::events::KeyPressedEvent&>(event).keyCode() == vne::events::KeyCode::eSpace) {
+    void onEvent(const events::Event& event) override {
+        if (event.type() == events::EventType::eKeyPressed
+            && static_cast<const events::KeyPressedEvent&>(event).keyCode() == events::KeyCode::eSpace) {
             is_animating_ = !is_animating_;
             VNE_LOG_INFO << "-> animation " << (is_animating_ ? "on" : "paused");
         }
@@ -107,15 +110,17 @@ class GlResizeCanvasExample final : public vne::xwin::examples::ExampleBase {
     void onShutdown() override { view_.reset(); }
 
    private:
-    std::unique_ptr<vne::xwin::examples::CubeView> view_;
-    vne::xwin::examples::CubeFrame frame_;
-    vne::xwin::examples::PerfStats stats_;
-    vne::xwin::WindowSize full_size_;
-    std::uint32_t requested_width_ = 0U;
-    float seconds_ = 0.0F;
-    bool is_animating_ = true;
+    std::unique_ptr<examples::CubeView> view_;
+    examples::CubeFrame frame_;
+    examples::PerfStats stats_;
+    vne::xwin::WindowSize full_size_{};
+    std::uint32_t requested_width_{0U};
+    float seconds_{0.0F};
+    bool is_animating_{true};
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<examples::IExample> createExample() {
     return std::make_unique<GlResizeCanvasExample>();
 }

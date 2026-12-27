@@ -10,66 +10,75 @@
  */
 
 /**
+ * @file example.cpp
+ *
  * 03_window_state - Drive every window-state setter and watch what it emits.
  *
- * Each key issues one Window call; every vne::events event that results is logged with the id
- * of the window that produced it. That pairing is the point: it shows, per backend, which state
- * transitions actually surface as events and which are silently applied.
+ * Each key issues one Window call; every vne::events event that results is logged with the id of
+ * the window that produced it. That pairing is the point: it shows, per backend, which state
+ * transitions surface as events and which are applied without one.
  *
- * Coverage differs by platform and that is expected - mobile and web have no concept of a moved
- * or maximized window. WindowCapabilities says so up front, and each command is checked against it.
+ * Coverage differs by platform, as it should: mobile and web have no moved or maximized window.
+ * WindowCapabilities says so up front, and each command is checked against it.
  */
 
 #include "common/describe.h"
-#include "common/example_base.h"
+#include "common/example.h"
+#include "common/example_log.h"
 #include "common/window_controls.h"
 
+#include "vertexnova/events/events.h"
 #include "vertexnova/xwin/window.h"
 #include "vertexnova/xwin/window_manager.h"
 
-#include <vertexnova/events/events.h>
-#include <vertexnova/logging/logging.h>
-
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 
-class WindowStateExample final : public vne::xwin::examples::ExampleBase {
+namespace {
+
+namespace events = vne::events;
+
+class WindowStateExample final : public vne::xwin::examples::IExample {
    public:
-    vne::xwin::examples::ExampleConfig configure() override { return {"03 Window State & Control", 900, 640}; }
+    vne::xwin::examples::ExampleConfig configure() override {
+        return {.title = "03 Window State & Control", .width = 900U, .height = 640U};
+    }
 
-    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& mgr) override {
-        const vne::xwin::WindowCapabilities capabilities = mgr.getCapabilities();
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& manager) override {
+        const vne::xwin::WindowCapabilities capabilities = manager.getCapabilities();
         VNE_LOG_INFO << "capabilities " << vne::xwin::examples::describe(capabilities);
         controls_.attach(window, capabilities);
-        controls_.logHelp();
+        vne::xwin::examples::WindowControls::logHelp();
         VNE_LOG_INFO << "Each command logs the events it produced; silence means the backend "
                         "applied the change without surfacing one.";
         controls_.logState("startup");
         return true;
     }
 
-    bool onFrame(float dt) override {
-        controls_.update(dt);
+    bool onFrame(float dt_seconds) override {
+        controls_.update(dt_seconds);
         return true;
     }
 
     void onShutdown() override { controls_.detach(); }
 
-    void onEvent(const vne::events::Event& event) override {
-        using vne::events::EventType;
+    void onEvent(const events::Event& event) override {
+        using events::EventType;
 
         // Commands first, so a key that changes state still logs the event it caused below.
         controls_.onEvent(event);
 
         switch (event.type()) {
             case EventType::eWindowResize: {
-                const auto& e = static_cast<const vne::events::WindowResizeEvent&>(event);
-                logEvent("RESIZE", event, std::to_string(e.width()) + "x" + std::to_string(e.height()));
+                const auto& resize = static_cast<const events::WindowResizeEvent&>(event);
+                logEvent("RESIZE", event, std::to_string(resize.width()) + "x" + std::to_string(resize.height()));
                 break;
             }
             case EventType::eWindowMove: {
-                const auto& e = static_cast<const vne::events::WindowMoveEvent&>(event);
-                logEvent("MOVE", event, "(" + std::to_string(e.x()) + ", " + std::to_string(e.y()) + ")");
+                const auto& move = static_cast<const events::WindowMoveEvent&>(event);
+                logEvent("MOVE", event, "(" + std::to_string(move.x()) + ", " + std::to_string(move.y()) + ")");
                 break;
             }
             case EventType::eWindowMinimize:
@@ -79,18 +88,20 @@ class WindowStateExample final : public vne::xwin::examples::ExampleBase {
                 logEvent("RESTORE", event, "");
                 break;
             case EventType::eWindowFocus: {
-                const auto& e = static_cast<const vne::events::WindowFocusEvent&>(event);
-                logEvent("FOCUS", event, e.focused() ? "gained" : "lost");
+                const auto& focus = static_cast<const events::WindowFocusEvent&>(event);
+                logEvent("FOCUS", event, focus.focused() ? "gained" : "lost");
                 break;
             }
             case EventType::eWindowDpiChanged: {
-                const auto& e = static_cast<const vne::events::WindowDpiChangedEvent&>(event);
-                logEvent("DPI", event, "scale=" + std::to_string(e.scale()));
+                const auto& dpi = static_cast<const events::WindowDpiChangedEvent&>(event);
+                logEvent("DPI", event, "scale=" + std::to_string(dpi.scale()));
                 break;
             }
             case EventType::eWindowSafeAreaChanged: {
-                const auto& e = static_cast<const vne::events::WindowSafeAreaChangedEvent&>(event);
-                logEvent("SAFEAREA", event, "top=" + std::to_string(e.top()) + " bottom=" + std::to_string(e.bottom()));
+                const auto& area = static_cast<const events::WindowSafeAreaChangedEvent&>(event);
+                logEvent("SAFEAREA",
+                         event,
+                         "top=" + std::to_string(area.top()) + " bottom=" + std::to_string(area.bottom()));
                 break;
             }
             default:
@@ -99,7 +110,7 @@ class WindowStateExample final : public vne::xwin::examples::ExampleBase {
     }
 
    private:
-    static void logEvent(const char* label, const vne::events::Event& event, const std::string& detail) {
+    static void logEvent(std::string_view label, const events::Event& event, const std::string& detail) {
         VNE_LOG_INFO << "  <- [" << label << "] window=" << static_cast<std::uint32_t>(event.windowId())
                      << (detail.empty() ? "" : "  ") << detail;
     }
@@ -107,6 +118,8 @@ class WindowStateExample final : public vne::xwin::examples::ExampleBase {
     vne::xwin::examples::WindowControls controls_;
 };
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<vne::xwin::examples::IExample> createExample() {
     return std::make_unique<WindowStateExample>();
 }

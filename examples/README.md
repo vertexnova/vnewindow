@@ -8,33 +8,57 @@ For architecture, the event loop contract, and platform notes, see
 
 ## How it works
 
-`vne_add_example()` (defined in `cmake/VneAddExample.cmake`) injects the
-correct platform entry point automatically:
+`vne_add_example()` (defined in `cmake/VneAddExample.cmake`) adds the platform
+entry point for the target platform:
 
 <!-- markdownlint-disable MD060 -->
-| Platform | Entry point injected |
+| Platform | Entry point added |
 |----------|----------------------|
 | macOS | `common/platform/desktop/main.cpp` (Cocoa backend) |
-| iOS | `common/platform/ios/main.mm` + `app_delegate.mm` (UIKit + CADisplayLink) |
-| visionOS | `common/platform/visionos/main.mm` + `app_delegate.mm` + `scene_delegate.mm` (UIKit) |
+| iOS | `common/platform/uikit/main.mm` + `app_delegate.mm` + `scene_delegate.mm` (UIKit + CADisplayLink) |
+| visionOS | Same `common/platform/uikit/` sources; only `Info.plist.in` differs (`uikit/ios/`, `uikit/visionos/`) |
 | Linux | `common/platform/desktop/main.cpp` (X11 or Wayland) |
 | Windows | `common/platform/desktop/main.cpp` (Win32) |
 | Web | `common/platform/wasm/main.cpp` (driven by the browser) |
 
 The shared `ExampleRunner` (`common/example_runner.h`) manages window creation,
-the event loop, and lifecycle. Example source files only implement `ExampleBase`:
+the event loop, and lifecycle. Example source files only implement `IExample`
+(`common/example.h`):
 
 ```cpp
-class MyExample : public vne::xwin::examples::ExampleBase {
-    ExampleConfig configure() override { return {"My Window", 800, 600}; }
-    bool onInit(Window& w, WindowManager& mgr) override { return true; /* false = abort */ }
-    bool onFrame(float dt) override { return true; /* false = close */ }
+namespace {
+
+class MyExample final : public vne::xwin::examples::IExample {
+   public:
+    vne::xwin::examples::ExampleConfig configure() override {
+        return {.title = "My Window", .width = 800U, .height = 600U};
+    }
+    bool onInit(vne::xwin::Window& window, vne::xwin::WindowManager& manager) override {
+        return true;  // false stops the example
+    }
+    bool onFrame(float dt_seconds) override { return true; /* false closes it */ }
 };
 
-std::unique_ptr<ExampleBase> createExample() {
+}  // namespace
+
+std::unique_ptr<vne::xwin::examples::IExample> createExample() {
     return std::make_unique<MyExample>();
 }
 ```
+
+### Shared code in `common/`
+
+| File | Role |
+|------|------|
+| `example.h` | `IExample` lifecycle and `ExampleConfig` |
+| `example_runner.h` | Opens the main window, pumps events, calls the example each frame |
+| `clear_pass.h` | Clears a window's framebuffer and presents it, for examples that draw nothing |
+| `window_controls.h` | Keys that drive every window-state setter (03, 10) |
+| `describe.h` | Readable text for modes, sizes, capabilities, monitors, keys |
+| `perf_stats.h` | Frame-time statistics logged once a second |
+| `gl/gl_context.h` | `IGlContext` interface and `createGlContext()`, which picks the backend from the window's `WindowAPI` |
+| `gl/egl/`, `gl/cocoa/`, `gl/uikit/`, `gl/web/` | One OpenGL context backend each; only the target platform's is compiled |
+| `gl/cube_view.h`, `gl/cube_renderer.h`, `gl/cube_animation.h` | The cube that examples 10 to 15 draw |
 
 ## Building
 
@@ -43,7 +67,7 @@ std::unique_ptr<ExampleBase> createExample() {
 cmake -B build/shared -DVNE_XWIN_EXAMPLES=ON && cmake --build build/shared
 
 # iOS simulator (UIKit window via Xcode)
-scripts/build_ios.sh -t Debug -simulator --with-examples -xcode
+scripts/build_ios.sh -t Debug -simulator -xcode
 
 # visionOS simulator (UIKit window via Xcode)
 scripts/build_visionos.sh -t Debug -simulator --with-examples -xcode
@@ -84,9 +108,13 @@ Executables land in `build/<lib_type>/bin/examples/`.
 | `example_14_gl_render_thread` | Window and events on the main thread, rendering on another; in a browser a Web Worker that owns the canvas. |
 | `example_15_gl_resize_canvas` | The window width animates from 10 pixels to full and back while the cube renders, like webgpu-samples/resizeCanvas. Not built for mobile. |
 
-`10` to `15` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, WebGL2 on the web.
-They are not built for other platforms yet. `10`, `11`, `14` and `15` log a `[perf]` line once a second: frame
-rate, average and worst frame time, and how it splits between drawing and presenting.
+`10` to `15` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, OpenGL 3.2 core on macOS,
+WebGL2 on the web, and OpenGL ES 3 on iOS. On iOS the examples draw into a GLES overlay so the
+window library still exposes `CAMetalLayer` for Metal hosts. iOS has one window and no desktop
+transparency, so `12` keeps a single window and `13` draws opaque. `15` is not built for mobile.
+`10`, `11`, `14` and `15` log a `[perf]` line once a second: frame rate, average and worst frame
+time, and how it splits between drawing and presenting. visionOS has no OpenGL ES, so `10` to `15`
+are not built there.
 
 <!-- markdownlint-enable MD060 -->
 
@@ -136,7 +164,7 @@ examples/08_window_icon/install_desktop_entry.sh --remove
 
 ## Adding a New Example
 
-1. Create `examples/16_my_example/example.cpp` implementing `ExampleBase`.
+1. Create `examples/16_my_example/example.cpp` implementing `IExample`.
 2. Add to `examples/16_my_example/CMakeLists.txt`:
 
    ```cmake

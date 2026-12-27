@@ -6,10 +6,15 @@
  * Author:    Ajeet Singh Yadav
  * Created:   May 2026
  *
- * iOS UIApplicationDelegate for vnewindow examples.
- * Bridges the ExampleRunner lifecycle to UIKit conventions and drives each
- * frame with a CADisplayLink.
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
+ */
+
+/**
+ * @file app_delegate.h
+ *
+ * Application delegate for iOS and visionOS. The scene manifest in Info.plist routes the default
+ * session to ExampleSceneDelegate, which owns the window and the frame loop.
  */
 
 #import <UIKit/UIKit.h>

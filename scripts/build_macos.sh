@@ -81,22 +81,55 @@ else
   BUILD_DIR="$PROJECT_ROOT/build/${LIB_TYPE}/${BUILD_TYPE}/build-macos-$COMPILER-${COMPILER_VERSION}"
 fi
 
-[ "$GENERATE_XCODE" = true ] && CONFIGURE_CMD="cmake -G Xcode -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DVNE_XWIN_LIB_TYPE=$LIB_TYPE -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DVNE_XWIN_TESTS=ON $PROJECT_ROOT" \
-  || CONFIGURE_CMD="cmake -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DVNE_XWIN_LIB_TYPE=$LIB_TYPE -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DVNE_XWIN_TESTS=ON $PROJECT_ROOT"
-
-[ "$GENERATE_XCODE" = true ] && BUILD_CMD="xcodebuild -project VneTemplate.xcodeproj -configuration $BUILD_TYPE -parallelizeTargets -jobs $JOBS" && TEST_CMD="xcodebuild -project VneTemplate.xcodeproj -configuration $BUILD_TYPE -target RUN_TESTS" \
-  || BUILD_CMD="make -j$JOBS" && TEST_CMD="ctest --output-on-failure"
+if [ "$GENERATE_XCODE" = true ]; then
+  CONFIGURE_CMD="cmake -G Xcode -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DVNE_XWIN_LIB_TYPE=$LIB_TYPE -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DVNE_XWIN_TESTS=ON $PROJECT_ROOT"
+else
+  CONFIGURE_CMD="cmake -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DVNE_XWIN_LIB_TYPE=$LIB_TYPE -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DVNE_XWIN_TESTS=ON $PROJECT_ROOT"
+fi
 
 clean_build() { rm -rf "$BUILD_DIR"; mkdir -p "$BUILD_DIR"; cd "$BUILD_DIR" || exit; }
 ensure_build_dir() { [ ! -d "$BUILD_DIR" ] && mkdir -p "$BUILD_DIR"; cd "$BUILD_DIR" || exit; }
 
+# CMake names the Xcode project after project(), which is vnewindow.
+find_xcode_project() {
+  local projects=()
+  shopt -s nullglob
+  projects=( *.xcodeproj )
+  shopt -u nullglob
+  if [ ${#projects[@]} -eq 0 ]; then
+    echo "ERROR: No Xcode project found in $(pwd)" >&2
+    exit 1
+  fi
+  printf '%s\n' "${projects[0]}"
+}
+
+build_project() {
+  if [ "$GENERATE_XCODE" = true ]; then
+    local project
+    project=$(find_xcode_project)
+    xcodebuild -project "$project" -scheme ALL_BUILD -configuration "$BUILD_TYPE" -parallelizeTargets -jobs "$JOBS"
+  else
+    make -j"$JOBS"
+  fi
+}
+
+test_project() {
+  if [ "$GENERATE_XCODE" = true ]; then
+    local project
+    project=$(find_xcode_project)
+    xcodebuild -project "$project" -scheme RUN_TESTS -configuration "$BUILD_TYPE"
+  else
+    ctest --output-on-failure
+  fi
+}
+
 case $ACTION in
   configure) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD ;;
-  build) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; eval $BUILD_CMD ;;
-  configure_and_build) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; eval $BUILD_CMD ;;
-  test) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; eval $BUILD_CMD; eval $TEST_CMD ;;
-  xcode) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; echo "Xcode project: $BUILD_DIR (VneTemplate.xcodeproj)" ;;
-  xcode_build) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; eval $BUILD_CMD; echo "Xcode build done: $BUILD_DIR" ;;
+  build) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; build_project ;;
+  configure_and_build) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; build_project ;;
+  test) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; build_project; test_project ;;
+  xcode) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; echo "Xcode project: $BUILD_DIR ($(find_xcode_project))" ;;
+  xcode_build) [ "$CLEAN_BUILD" = true ] && clean_build || ensure_build_dir; eval $CONFIGURE_CMD; build_project; echo "Xcode build done: $BUILD_DIR" ;;
   *) usage ;;
 esac
 

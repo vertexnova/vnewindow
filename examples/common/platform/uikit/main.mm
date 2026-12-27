@@ -2,17 +2,24 @@
  * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
  * Licensed under the Apache License, Version 2.0 (the "License")
  *
- * iOS entry point for vnewindow examples.
+ * Author:    Ajeet Singh Yadav
+ * Created:   May 2026
  *
- * This file is injected automatically by vne_add_example() when building for
- * iOS. UIApplicationMain drives the event loop; each frame is ticked via a
- * CADisplayLink set up in ExampleSceneDelegate.
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
  */
 
-#import <UIKit/UIKit.h>
+/**
+ * @file main.mm
+ *
+ * UIKit entry point for iOS and visionOS. vne_add_example() adds this file on those platforms.
+ * UIApplicationMain() runs the event loop; ExampleSceneDelegate ticks each frame from a
+ * CADisplayLink.
+ */
 
 #import "app_delegate.h"
+
+#import <UIKit/UIKit.h>
 
 int main(int argc, char* argv[]) {
     @autoreleasepool {

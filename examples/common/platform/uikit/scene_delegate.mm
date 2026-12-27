@@ -5,37 +5,34 @@
  * Author:    Ajeet Singh Yadav
  * Created:   May 2026
  *
- * visionOS scene delegate for vnewindow examples.
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
  */
 
-#if defined(VNE_PLATFORM_VISIONOS)
+#import "scene_delegate.h"
 
+#include "common/example.h"
+#include "common/example_log.h"
 #include "common/example_runner.h"
-#include "vertexnova/xwin/native_window_handle.h"
 
-#include "vertexnova/logging/logging.h"
+#include "vertexnova/xwin/native_window_handle.h"
 
 #include <memory>
 
-#import "scene_delegate.h"
 #import <QuartzCore/QuartzCore.h>
-
-// Factory declared in each example's example.cpp
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
 
 @implementation ExampleSceneDelegate {
     std::unique_ptr<vne::xwin::examples::ExampleRunner> _runner;
     CADisplayLink* _displayLink;
-    BOOL _isShutdown;
+    BOOL _isShutDown;
 }
 
 - (void)scene:(UIScene*)scene
     willConnectToSession:(UISceneSession*)session
-                 options:(UISceneConnectionOptions*)connection_options {
+                 options:(UISceneConnectionOptions*)connectionOptions {
     (void)session;
-    (void)connection_options;
-    _isShutdown = NO;
+    (void)connectionOptions;
+    _isShutDown = NO;
 
     _runner = std::make_unique<vne::xwin::examples::ExampleRunner>(createExample());
     if ([scene isKindOfClass:[UIWindowScene class]]) {
@@ -43,40 +40,40 @@ std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
     }
 
     if (!_runner->initialize()) {
-        VNE_LOG_ERROR << "[visionOS SceneDelegate] ExampleRunner::initialize() failed.";
+        VNE_LOG_ERROR << "[UIKit] ExampleRunner::initialize() failed";
+        _runner.reset();
         return;
     }
 
-    // Adopt the UIWindow created by the window library (already bound to a UIWindowScene).
-    vne::xwin::Window* xwin_window = _runner->window();
-    if (xwin_window) {
-        vne::xwin::NativeWindowHandle handle = xwin_window->getNativeHandle();
+    // The window library created the UIWindow and bound it to this scene already.
+    if (vne::xwin::Window* xwin_window = _runner->window(); xwin_window != nullptr) {
+        const vne::xwin::NativeWindowHandle handle = xwin_window->getNativeHandle();
         UIWindow* window = (__bridge UIWindow*)handle.ui_window;
-        if (window) {
+        if (window != nil) {
             self.window = window;
             [self.window makeKeyAndVisible];
         }
     }
 
-    // CADisplayLink drives the per-frame tick (replaces the desktop while loop)
-    _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(_onFrame)];
+    _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(onDisplayLink:)];
     [_displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
-- (void)_onFrame {
-    if (_isShutdown || !_runner) {
+- (void)onDisplayLink:(CADisplayLink*)displayLink {
+    (void)displayLink;
+    if (_isShutDown || !_runner) {
         return;
     }
     @autoreleasepool {
         if (!_runner->tick()) {
-            [self _doShutdown];
+            [self shutdownRunner];
         }
     }
 }
 
 - (void)sceneDidDisconnect:(UIScene*)scene {
     (void)scene;
-    [self _doShutdown];
+    [self shutdownRunner];
 }
 
 - (void)sceneWillResignActive:(UIScene*)scene {
@@ -89,11 +86,11 @@ std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
     _displayLink.paused = NO;
 }
 
-- (void)_doShutdown {
-    if (_isShutdown) {
+- (void)shutdownRunner {
+    if (_isShutDown) {
         return;
     }
-    _isShutdown = YES;
+    _isShutDown = YES;
     [_displayLink invalidate];
     _displayLink = nil;
     if (_runner) {
@@ -103,13 +100,3 @@ std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
 }
 
 @end
-
-#else
-
-#import "scene_delegate.h"
-
-// SDK-less lint/editor fallback: provide an empty implementation.
-@implementation ExampleSceneDelegate
-@end
-
-#endif

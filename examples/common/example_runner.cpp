@@ -11,23 +11,28 @@
 
 #include "common/example_runner.h"
 
+#include "common/example_log.h"
+
 #include "vertexnova/common/macros.h"
 #include "vertexnova/events/events.h"
 #include "vertexnova/xwin/window_descriptor.h"
 #include "vertexnova/xwin/window_factory.h"
 #include "vertexnova/xwin/xwin_types.h"
 
-#include "vertexnova/logging/logging.h"
-
 #include <algorithm>
 #include <array>
 #include <thread>
+#include <utility>
 
 namespace vne::xwin::examples {
 
 namespace {
 
+/** Pace of the desktop loop when the example caps its frame rate: about 60 Hz. */
 constexpr std::chrono::milliseconds kFrameInterval{16};
+
+/** Longest frame time passed to onFrame(), so a breakpoint or a resume does not jump the animation. */
+constexpr float kMaxFrameSeconds = 0.25F;
 
 constexpr std::array kForwardedEventTypes = {
     vne::events::EventType::eWindowClose,
@@ -56,48 +61,38 @@ constexpr std::array kForwardedEventTypes = {
 
 }  // namespace
 
-// ---------------------------------------------------------------------------
-// Inner event listener
-// ---------------------------------------------------------------------------
+// ---- Event listener ------------------------------------------------------------------------------
 
-class ExampleRunner::RunnerListener : public vne::events::EventListener {
+/** Closes the example on ESC or when the main window closes, and passes every event to it. */
+class ExampleRunner::RunnerListener final : public vne::events::EventListener {
    public:
-    explicit RunnerListener(ExampleRunner* runner)
-        : runner_(runner) {}
+    explicit RunnerListener(ExampleRunner& runner) noexcept
+        : runner_{runner} {}
 
     void onEvent(const vne::events::Event& event) override {
-        if (!runner_) {
-            return;
+        using vne::events::EventType;
+        // Child windows close on their own; only the main window ends the example.
+        if (event.type() == EventType::eWindowClose && runner_.window_
+            && event.windowId() == runner_.window_->getId()) {
+            runner_.requestClose();
         }
-        if (event.type() == vne::events::EventType::eWindowClose) {
-            // Only exit when the runner's primary window closes; child windows may close independently.
-            if (runner_->window_ && event.windowId() == runner_->window_->getId()) {
-                runner_->onCloseRequest();
-            }
+        if (event.type() == EventType::eKeyPressed
+            && static_cast<const vne::events::KeyPressedEvent&>(event).keyCode() == vne::events::KeyCode::eEscape) {
+            VNE_LOG_INFO << "[ExampleRunner] ESC pressed, closing";
+            runner_.requestClose();
         }
-        if (event.type() == vne::events::EventType::eKeyPressed) {
-            const auto* ke = dynamic_cast<const vne::events::KeyPressedEvent*>(&event);
-            if (ke && ke->keyCode() == vne::events::KeyCode::eEscape) {
-                VNE_LOG_INFO << "[ExampleRunner] ESC pressed - closing.";
-                runner_->onCloseRequest();
-            }
-        }
-        if (runner_->example_) {
-            runner_->example_->onEvent(event);
-        }
+        runner_.example_->onEvent(event);
     }
 
    private:
-    ExampleRunner* runner_ = nullptr;
+    ExampleRunner& runner_;
 };
 
-// ---------------------------------------------------------------------------
-// ExampleRunner
-// ---------------------------------------------------------------------------
+// ---- ExampleRunner -------------------------------------------------------------------------------
 
-ExampleRunner::ExampleRunner(std::unique_ptr<ExampleBase> example)
-    : example_(std::move(example)) {
-    VNE_ASSERT_MSG(example_ != nullptr, "ExampleRunner requires a non-null ExampleBase");
+ExampleRunner::ExampleRunner(std::unique_ptr<IExample> example)
+    : example_{std::move(example)} {
+    VNE_ASSERT_MSG(example_ != nullptr, "ExampleRunner requires an example");
 }
 
 ExampleRunner::~ExampleRunner() {
@@ -108,20 +103,19 @@ bool ExampleRunner::initialize() {
     if (is_initialized_) {
         return true;
     }
-
     if (!example_) {
-        VNE_LOG_ERROR << "[ExampleRunner] initialize() failed: example is null.";
+        VNE_LOG_ERROR << "[ExampleRunner] no example to run";
         return false;
     }
 
-    const ExampleConfig cfg = example_->configure();
-    should_cap_frame_rate_ = cfg.cap_frame_rate;
+    const ExampleConfig config = example_->configure();
+    should_cap_frame_rate_ = config.should_cap_frame_rate;
 
-    WindowDescriptor desc(cfg.title, cfg.width, cfg.height);
-    desc.enable_events = cfg.enable_events;
-    desc.enable_input = cfg.enable_input;
-    desc.transparent = cfg.transparent;
-    desc.platform_data = platform_data_;
+    WindowDescriptor descriptor(config.title, config.width, config.height);
+    descriptor.enable_events = config.enable_events;
+    descriptor.enable_input = config.enable_input;
+    descriptor.transparent = config.transparent;
+    descriptor.platform_data = platform_data_;
 
     // The default window system of this platform; the manager comes back ready to use.
     manager_ = WindowFactory::createWindowManager();
@@ -130,39 +124,38 @@ bool ExampleRunner::initialize() {
         return false;
     }
 
-    window_ = manager_->openWindow(desc);
+    window_ = manager_->openWindow(descriptor);
     if (!window_) {
         VNE_LOG_ERROR << "[ExampleRunner] openWindow failed: " << WindowFactory::getLastError();
+        manager_->shutdown();
         manager_.reset();
         return false;
     }
 
-    // Register close + escape listeners and forward all structured events.
-    listener_ = std::make_shared<RunnerListener>(this);
-    auto& ev = vne::events::EventManager::instance();
-    for (const auto t : kForwardedEventTypes) {
-        ev.registerListener(t, listener_);
+    listener_ = std::make_shared<RunnerListener>(*this);
+    auto& event_manager = vne::events::EventManager::instance();
+    for (const auto event_type : kForwardedEventTypes) {
+        event_manager.registerListener(event_type, listener_);
     }
 
     is_initialized_ = true;
     is_running_ = true;
     last_time_ = Clock::now();
 
-    // Null backend: run one clean smoke cycle then stop. There is no window to draw into, so the
-    // example itself is not started.
+    // The null backend has no window to draw into: run one smoke cycle without starting the example.
     if (window_->getWindowAPI() == WindowAPI::eNullWindow) {
-        VNE_LOG_INFO << "[ExampleRunner] Null backend - smoke cycle, then exit.";
+        VNE_LOG_INFO << "[ExampleRunner] null backend: one smoke cycle, then exit";
         is_running_ = false;
         return true;
     }
 
-    if (!cfg.owns_rendering) {
-        painter_ = std::make_unique<WindowPainter>(window_);
+    if (!config.has_own_renderer) {
+        clear_pass_ = std::make_unique<ClearPass>(window_);
     }
 
     is_example_started_ = true;
     if (!example_->onInit(*window_, *manager_)) {
-        VNE_LOG_ERROR << "[ExampleRunner] the example failed to start.";
+        VNE_LOG_ERROR << "[ExampleRunner] the example failed to start";
         shutdown();
         return false;
     }
@@ -174,7 +167,7 @@ bool ExampleRunner::tick() {
         return false;
     }
 
-    // OS events -> vne::events queue -> listeners
+    // OS events -> vne::events queue -> listeners.
     manager_->processEvents();
     vne::events::EventManager::instance().processEvents();
 
@@ -183,24 +176,19 @@ bool ExampleRunner::tick() {
         return false;
     }
 
-    // Compute delta time in seconds
     const Clock::time_point now = Clock::now();
-    float dt = std::chrono::duration<float>(now - last_time_).count();
+    const float dt_seconds = std::min(std::chrono::duration<float>(now - last_time_).count(), kMaxFrameSeconds);
     last_time_ = now;
 
-    // Clamp to avoid spiral-of-death on hitches (e.g. breakpoint, resume)
-    dt = std::min(dt, 0.25f);
-
-    const bool keep_running = example_->onFrame(dt);
-    if (painter_) {
-        painter_->paint();
+    const bool should_continue = example_->onFrame(dt_seconds);
+    if (clear_pass_) {
+        clear_pass_->render();
     }
     vne::events::Input::nextFrame();
-    if (!keep_running) {
-        onCloseRequest();
+    if (!should_continue) {
+        requestClose();
         return false;
     }
-
     return true;
 }
 
@@ -218,14 +206,14 @@ void ExampleRunner::shutdown() {
     }
 
     if (listener_) {
-        auto& ev = vne::events::EventManager::instance();
-        for (const auto t : kForwardedEventTypes) {
-            ev.unregisterListener(t, listener_.get());
+        auto& event_manager = vne::events::EventManager::instance();
+        for (const auto event_type : kForwardedEventTypes) {
+            event_manager.unregisterListener(event_type, listener_.get());
         }
         listener_.reset();
     }
 
-    painter_.reset();
+    clear_pass_.reset();
     window_.reset();
     if (manager_) {
         manager_->shutdown();
@@ -250,8 +238,8 @@ int ExampleRunner::run() {
     return 0;
 }
 
-void ExampleRunner::onCloseRequest() {
-    // Windows are destroyed by shutdown(), after the example has released what draws into them.
+void ExampleRunner::requestClose() noexcept {
+    // shutdown() destroys the windows, after the example has released what draws into them.
     is_running_ = false;
 }
 

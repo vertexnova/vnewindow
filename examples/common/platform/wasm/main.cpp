@@ -6,61 +6,51 @@
  * Created:   May 2026
  *
  * Autodoc:   yes
- *
- * WebAssembly / Emscripten entry point for vnewindow examples.
- *
- * Emscripten cannot use a blocking while-loop (it would starve the browser
- * event loop). Instead we register a tick callback via
- * emscripten_set_main_loop() which is driven by requestAnimationFrame.
- * ExampleRunner::tick() is called once per frame; when it returns false
- * we cancel the loop and call shutdown().
  * ----------------------------------------------------------------------
  */
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
-#endif
+/**
+ * @file main.cpp
+ *
+ * WebAssembly entry point. A blocking loop would starve the browser's event loop, so
+ * emscripten_set_main_loop() calls tickFrame() once per requestAnimationFrame instead. When
+ * ExampleRunner::tick() returns false the runner shuts down and the loop is cancelled.
+ */
 
+#include "common/example.h"
 #include "common/example_runner.h"
+
+#include <emscripten/emscripten.h>
 
 #include <memory>
 
-std::unique_ptr<vne::xwin::examples::ExampleBase> createExample();
-
 namespace {
 
-std::unique_ptr<vne::xwin::examples::ExampleRunner> g_runner;
+std::unique_ptr<vne::xwin::examples::ExampleRunner> s_runner;
 
-void wasm_tick() {
-    if (!g_runner) {
+void tickFrame() {
+    if (!s_runner) {
         return;
     }
-    if (!g_runner->tick()) {
-        g_runner->shutdown();
-        g_runner.reset();
-#ifdef __EMSCRIPTEN__
+    if (!s_runner->tick()) {
+        s_runner->shutdown();
+        s_runner.reset();
         emscripten_cancel_main_loop();
-#endif
     }
 }
 
 }  // namespace
 
 int main() {
-    g_runner = std::make_unique<vne::xwin::examples::ExampleRunner>(createExample());
-    if (!g_runner->initialize()) {
-        g_runner.reset();
+    s_runner = std::make_unique<vne::xwin::examples::ExampleRunner>(createExample());
+    if (!s_runner->initialize()) {
+        s_runner.reset();
         return 1;
     }
-
-#ifdef __EMSCRIPTEN__
-    // fps = 0  -> driven by requestAnimationFrame (matches display refresh rate)
-    // simulate_infinite_loop = 1  -> main() does not return; browser handles lifetime
-    emscripten_set_main_loop(wasm_tick, 0, 1);
-#else
-    // Fallback for non-Emscripten builds that link this file (shouldn't happen
-    // in practice; desktop uses platform/desktop/main.cpp instead).
-    return g_runner->run();
-#endif
+    // A rate of 0 follows requestAnimationFrame; simulate_infinite_loop = 1 keeps main() from
+    // returning, so the browser owns the lifetime from here on.
+    constexpr int kFollowAnimationFrame = 0;
+    constexpr int kSimulateInfiniteLoop = 1;
+    emscripten_set_main_loop(tickFrame, kFollowAnimationFrame, kSimulateInfiniteLoop);
     return 0;
 }

@@ -12,9 +12,13 @@
 #include "common/window_controls.h"
 
 #include "common/describe.h"
-#include "common/logging_guard.h"
+#include "common/example_log.h"
 
+#include "vertexnova/events/events.h"
 #include "vertexnova/xwin/xwin_types.h"
+
+#include <cstdint>
+#include <string>
 
 namespace vne::xwin::examples {
 
@@ -23,19 +27,21 @@ namespace {
 constexpr int kMoveStep = 40;
 constexpr int kResizeStep = 80;
 constexpr float kHiddenSeconds = 2.0F;
+constexpr WindowSize kLimitMinSize{400U, 300U};
+constexpr WindowSize kLimitMaxSize{1600U, 900U};
 
-const char* onOff(bool value) {
-    return value ? "on" : "off";
+const char* onOff(bool is_on) noexcept {
+    return is_on ? "on" : "off";
 }
 
 /** Logs the call, and says so when the backend cannot carry it out. */
-void command(const std::string& call, bool supported) {
-    VNE_LOG_INFO << "-> " << call << (supported ? "" : "   (not supported by this backend)");
+void command(std::string_view call, bool is_supported) {
+    VNE_LOG_INFO << "-> " << call << (is_supported ? "" : "   (not supported by this backend)");
 }
 
 }  // namespace
 
-void WindowControls::attach(vne::xwin::Window& window, const vne::xwin::WindowCapabilities& capabilities) {
+void WindowControls::attach(Window& window, const WindowCapabilities& capabilities) {
     window_ = &window;
     capabilities_ = capabilities;
 }
@@ -48,25 +54,24 @@ void WindowControls::logHelp() {
     VNE_LOG_INFO << "      [S] print state [ESC] quit";
 }
 
-void WindowControls::logState(const char* when) const {
+void WindowControls::logState(std::string_view when) const {
     if (window_ == nullptr) {
         return;
     }
-    const auto pos = window_->getPosition();
+    const WindowPosition position = window_->getPosition();
     VNE_LOG_INFO << "state (" << when << "): mode=" << describe(window_->getWindowMode())
-                 << " size=" << window_->getWidth() << "x" << window_->getHeight()
-                 << " fb=" << window_->getFramebufferWidth() << "x" << window_->getFramebufferHeight() << " pos=("
-                 << pos.x << ", " << pos.y << ") dpi=" << window_->getDpiScale()
+                 << " size=" << describe(window_->getSize()) << " fb=" << describe(window_->getFramebufferSize())
+                 << " pos=(" << position.x << ", " << position.y << ") dpi=" << window_->getDpiScale()
                  << " focused=" << onOff(window_->isFocused()) << " on_top=" << onOff(window_->isAlwaysOnTop())
                  << " resizable=" << onOff(window_->isResizable()) << " cursor=" << describe(window_->getCursor());
 }
 
-void WindowControls::update(float dt) {
+void WindowControls::update(float dt_seconds) {
     // A hidden window gets no keys, so it comes back by itself.
     if (window_ == nullptr || hidden_seconds_ <= 0.0F) {
         return;
     }
-    hidden_seconds_ -= dt;
+    hidden_seconds_ -= dt_seconds;
     if (hidden_seconds_ <= 0.0F) {
         VNE_LOG_INFO << "-> show()";
         window_->show();
@@ -75,7 +80,6 @@ void WindowControls::update(float dt) {
 
 void WindowControls::onEvent(const vne::events::Event& event) {
     using vne::events::KeyCode;
-    using vne::xwin::WindowMode;
     if (window_ == nullptr || event.type() != vne::events::EventType::eKeyPressed
         || event.windowId() != window_->getId()) {
         return;
@@ -158,7 +162,6 @@ void WindowControls::onEvent(const vne::events::Event& event) {
 }
 
 void WindowControls::cycleCursor() {
-    using vne::xwin::WindowCursor;
     const WindowCursor current = window_->getCursor();
     const WindowCursor next = current == WindowCursor::eNormal   ? WindowCursor::eHidden
                               : current == WindowCursor::eHidden ? WindowCursor::eDisabled
@@ -169,24 +172,24 @@ void WindowControls::cycleCursor() {
 
 void WindowControls::toggleLimits() {
     has_limits_ = !has_limits_;
-    vne::xwin::WindowLimits limits;
+    WindowLimits limits{};
     if (has_limits_) {
-        limits.min_size = {400U, 300U};
-        limits.max_size = {1600U, 900U};
+        limits.min_size = kLimitMinSize;
+        limits.max_size = kLimitMaxSize;
         limits.has_min_size = true;
         limits.has_max_size = true;
     }
-    command(std::string("setWindowLimits ") + (has_limits_ ? "400x300 .. 1600x900" : "cleared"),
+    command("setWindowLimits " + (has_limits_ ? describe(kLimitMinSize) + " to " + describe(kLimitMaxSize) : "cleared"),
             capabilities_.resizable);
     window_->setWindowLimits(limits);
 }
 
 void WindowControls::nudge(int dx, int dy) {
-    auto pos = window_->getPosition();
-    pos.x += dx;
-    pos.y += dy;
-    command("setPosition " + std::to_string(pos.x) + ", " + std::to_string(pos.y), capabilities_.position);
-    window_->setPosition(pos.x, pos.y);
+    WindowPosition position = window_->getPosition();
+    position.x += dx;
+    position.y += dy;
+    command("setPosition " + std::to_string(position.x) + ", " + std::to_string(position.y), capabilities_.position);
+    window_->setPosition(position.x, position.y);
 }
 
 void WindowControls::resizeBy(int delta) {
@@ -196,7 +199,7 @@ void WindowControls::resizeBy(int delta) {
         return;
     }
     command("resize " + std::to_string(width) + ", " + std::to_string(height), capabilities_.resize);
-    window_->resize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+    window_->resize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
 }
 
 }  // namespace vne::xwin::examples
