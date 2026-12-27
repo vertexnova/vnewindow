@@ -3,32 +3,25 @@
  * Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
  * Licensed under the Apache License, Version 2.0 (the "License")
  *
- * Common logging configuration for vne::xwin examples
+ * Author:    Ajeet Singh Yadav
+ * Created:   May 2026
+ *
+ * Autodoc:   yes
  * ----------------------------------------------------------------------
  */
 
-#include "vertexnova/logging/logging.h"
+/** @file logging_guard.h Console logging for the lifetime of an example. */
 
-// Create a logger category for examples
-CREATE_VNE_LOGGER_CATEGORY("vnewindow.examples")
+#include "common/example_log.h"
 
 namespace vne::xwin::examples {
 
 /**
- * @class LoggingGuard
- * @brief RAII guard for console logging configuration in examples.
+ * @brief Configures console logging on construction and shuts logging down on destruction.
  *
- * Initializes the logging system with console output in its constructor
- * and shuts it down in its destructor. Use at the start of main() in example programs.
+ * ExampleRunner holds one as its first member, so logging outlives the example and its windows.
  *
- * Usage:
- * @code
- * int main() {
- *     LoggingGuard logging_guard;
- *     // ... example code ...
- *     return 0;
- * }
- * @endcode
+ * @warning Not thread-safe. Construct and destroy it on the main thread while no other thread logs.
  */
 class LoggingGuard {
    public:
@@ -40,7 +33,6 @@ class LoggingGuard {
         config.log_level = vne::log::LogLevel::eInfo;
         config.flush_level = vne::log::LogLevel::eInfo;
         config.async = false;
-
         vne::log::Logging::configureLogger(config);
     }
 
@@ -48,6 +40,8 @@ class LoggingGuard {
 
     LoggingGuard(const LoggingGuard&) = delete;
     LoggingGuard& operator=(const LoggingGuard&) = delete;
+    LoggingGuard(LoggingGuard&&) = delete;
+    LoggingGuard& operator=(LoggingGuard&&) = delete;
 };
 
 }  // namespace vne::xwin::examples

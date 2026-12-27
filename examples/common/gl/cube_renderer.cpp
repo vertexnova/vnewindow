@@ -11,8 +11,8 @@
 
 #include "common/gl/cube_renderer.h"
 
+#include "common/example_log.h"
 #include "common/gl/gl_api.h"
-#include "common/logging_guard.h"
 
 #include <algorithm>
 #include <array>
@@ -24,12 +24,6 @@
 namespace vne::xwin::examples {
 
 namespace {
-
-#if defined(__EMSCRIPTEN__)
-constexpr const char* kShaderHeader = "#version 300 es\nprecision mediump float;\n";
-#else
-constexpr const char* kShaderHeader = "#version 330 core\n";
-#endif
 
 constexpr const char* kVertexShader = R"(
 layout(location = 0) in vec3 a_position;
@@ -50,9 +44,21 @@ void main() {
 }
 )";
 
+constexpr std::size_t kFaceCount = 6U;
+constexpr std::size_t kVerticesPerFace = 6U;  // two triangles
+constexpr GLsizei kCubeVertexCount = static_cast<GLsizei>(kFaceCount * kVerticesPerFace);
+constexpr GLsizei kRectVertexCount = 6;
+constexpr float kCubeHalfSize = 0.7F;
+constexpr float kFieldOfView = 0.8F;  // radians, across the narrower side
+constexpr float kNearPlane = 0.1F;
+constexpr float kFarPlane = 100.0F;
+constexpr float kMinMarkerThickness = 2.0F;
+constexpr float kMarkerArmPerThickness = 5.0F;
+constexpr std::size_t kShaderLogCapacity = 1024U;
+
 struct Vertex {
-    float position[3];
-    float color[3];
+    std::array<float, 3> position;
+    std::array<float, 3> color;
 };
 
 /** Column-major, as OpenGL reads it. */
@@ -72,11 +78,16 @@ Matrix multiply(const Matrix& a, const Matrix& b) {
     return out;
 }
 
-Matrix perspective(float vertical_fov, float aspect, float near_plane, float far_plane) {
-    const float f = 1.0F / std::tan(vertical_fov / 2.0F);
+/**
+ * @param fov The field of view across the narrower side, in radians. A tall pane keeps the cube as
+ *            wide as a wide pane keeps it high, so it fits in a portrait pane too.
+ */
+Matrix perspective(float fov, float aspect, float near_plane, float far_plane) {
+    const float focal = 1.0F / std::tan(fov / 2.0F);
+    const float narrow_scale = std::min(aspect, 1.0F);
     Matrix out{};
-    out[0] = f / aspect;
-    out[5] = f;
+    out[0] = focal * narrow_scale / aspect;
+    out[5] = focal * narrow_scale;
     out[10] = (far_plane + near_plane) / (near_plane - far_plane);
     out[11] = -1.0F;
     out[14] = 2.0F * far_plane * near_plane / (near_plane - far_plane);
@@ -105,40 +116,42 @@ Matrix view(float yaw, float pitch, float distance) {
 std::vector<Vertex> cubeVertices() {
     // One face per row: its color and its four corners, counter-clockwise seen from outside.
     struct Face {
-        float color[3];
-        float corners[4][3];
+        std::array<float, 3> color;
+        std::array<std::array<float, 3>, 4> corners;
     };
-    constexpr Face kFaces[] = {
-        {{0.90F, 0.30F, 0.25F}, {{-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}}},      // front
-        {{0.25F, 0.70F, 0.35F}, {{1, -1, -1}, {-1, -1, -1}, {-1, 1, -1}, {1, 1, -1}}},  // back
-        {{0.25F, 0.50F, 0.90F}, {{-1, -1, -1}, {-1, -1, 1}, {-1, 1, 1}, {-1, 1, -1}}},  // left
-        {{0.95F, 0.75F, 0.20F}, {{1, -1, 1}, {1, -1, -1}, {1, 1, -1}, {1, 1, 1}}},      // right
-        {{0.80F, 0.80F, 0.85F}, {{-1, 1, 1}, {1, 1, 1}, {1, 1, -1}, {-1, 1, -1}}},      // top
-        {{0.55F, 0.30F, 0.75F}, {{-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, {-1, -1, 1}}},  // bottom
-    };
-    constexpr float kHalfSize = 0.7F;
+    constexpr std::array<Face, kFaceCount> kFaces{{
+        {{0.90F, 0.30F, 0.25F}, {{{-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}}}},      // front
+        {{0.25F, 0.70F, 0.35F}, {{{1, -1, -1}, {-1, -1, -1}, {-1, 1, -1}, {1, 1, -1}}}},  // back
+        {{0.25F, 0.50F, 0.90F}, {{{-1, -1, -1}, {-1, -1, 1}, {-1, 1, 1}, {-1, 1, -1}}}},  // left
+        {{0.95F, 0.75F, 0.20F}, {{{1, -1, 1}, {1, -1, -1}, {1, 1, -1}, {1, 1, 1}}}},      // right
+        {{0.80F, 0.80F, 0.85F}, {{{-1, 1, 1}, {1, 1, 1}, {1, 1, -1}, {-1, 1, -1}}}},      // top
+        {{0.55F, 0.30F, 0.75F}, {{{-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, {-1, -1, 1}}}},  // bottom
+    }};
+    constexpr std::array<std::size_t, kVerticesPerFace> kTriangleCorners{0U, 1U, 2U, 0U, 2U, 3U};
 
     std::vector<Vertex> vertices;
+    vertices.reserve(kFaceCount * kVerticesPerFace);
     for (const Face& face : kFaces) {
-        for (const int corner : {0, 1, 2, 0, 2, 3}) {
-            const float* p = face.corners[corner];
-            vertices.push_back({{p[0] * kHalfSize, p[1] * kHalfSize, p[2] * kHalfSize},
-                                {face.color[0], face.color[1], face.color[2]}});
+        for (const std::size_t corner : kTriangleCorners) {
+            const std::array<float, 3>& point = face.corners[corner];
+            vertices.push_back(
+                {{point[0] * kCubeHalfSize, point[1] * kCubeHalfSize, point[2] * kCubeHalfSize}, face.color});
         }
     }
     return vertices;
 }
 
+/** @return The shader, or 0 with the compiler's log written out. */
 GLuint compile(GLenum type, const char* body) {
     const GLuint shader = glCreateShader(type);
-    const char* sources[] = {kShaderHeader, body};
-    glShaderSource(shader, 2, sources, nullptr);
+    const std::array<const char*, 2> sources{kGlslHeader, body};
+    glShaderSource(shader, static_cast<GLsizei>(sources.size()), sources.data(), nullptr);
     glCompileShader(shader);
 
-    GLint ok = 0;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (ok == 0) {
-        std::string log(1024, '\0');
+    GLint status = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
+    if (status == GL_FALSE) {
+        std::string log(kShaderLogCapacity, '\0');
         glGetShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
         VNE_LOG_ERROR << "[CubeRenderer] shader: " << log.c_str();
         glDeleteShader(shader);
@@ -166,8 +179,13 @@ void setUpVertexArray(GLuint array, GLuint buffer) {
 std::unique_ptr<CubeRenderer> CubeRenderer::create() {
     const GLuint vertex_shader = compile(GL_VERTEX_SHADER, kVertexShader);
     const GLuint fragment_shader = compile(GL_FRAGMENT_SHADER, kFragmentShader);
-    std::unique_ptr<CubeRenderer> renderer(new CubeRenderer());
+    if (vertex_shader == 0U || fragment_shader == 0U) {
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+        return nullptr;
+    }
 
+    std::unique_ptr<CubeRenderer> renderer(new CubeRenderer());
     renderer->program_ = glCreateProgram();
     glAttachShader(renderer->program_, vertex_shader);
     glAttachShader(renderer->program_, fragment_shader);
@@ -175,9 +193,9 @@ std::unique_ptr<CubeRenderer> CubeRenderer::create() {
     glDeleteShader(vertex_shader);
     glDeleteShader(fragment_shader);
 
-    GLint ok = 0;
-    glGetProgramiv(renderer->program_, GL_LINK_STATUS, &ok);
-    if (ok == 0) {
+    GLint status = GL_FALSE;
+    glGetProgramiv(renderer->program_, GL_LINK_STATUS, &status);
+    if (status == GL_FALSE) {
         VNE_LOG_ERROR << "[CubeRenderer] the shader program did not link";
         return nullptr;
     }
@@ -197,24 +215,43 @@ std::unique_ptr<CubeRenderer> CubeRenderer::create() {
 }
 
 CubeRenderer::~CubeRenderer() {
-    glDeleteBuffers(1, &cube_buffer_);
-    glDeleteBuffers(1, &rect_buffer_);
-    glDeleteVertexArrays(1, &cube_array_);
-    glDeleteVertexArrays(1, &rect_array_);
-    glDeleteProgram(program_);
+    if (cube_buffer_ != 0U) {
+        glDeleteBuffers(1, &cube_buffer_);
+    }
+    if (rect_buffer_ != 0U) {
+        glDeleteBuffers(1, &rect_buffer_);
+    }
+    if (cube_array_ != 0U) {
+        glDeleteVertexArrays(1, &cube_array_);
+    }
+    if (rect_array_ != 0U) {
+        glDeleteVertexArrays(1, &rect_array_);
+    }
+    if (program_ != 0U) {
+        glDeleteProgram(program_);
+    }
 }
 
-void CubeRenderer::draw(vne::xwin::WindowSize framebuffer, const CubeFrame& frame) {
+void CubeRenderer::abandonGlObjects() noexcept {
+    program_ = 0U;
+    cube_array_ = 0U;
+    cube_buffer_ = 0U;
+    rect_array_ = 0U;
+    rect_buffer_ = 0U;
+}
+
+void CubeRenderer::draw(WindowSize framebuffer, const CubeFrame& frame) {
     draw(framebuffer, PaneArea{0U, 0U, framebuffer.width, framebuffer.height}, frame);
 }
 
-void CubeRenderer::draw(vne::xwin::WindowSize framebuffer, const PaneArea& area, const CubeFrame& frame) {
-    if (area.width == 0U || area.height == 0U || area.y + area.height > framebuffer.height) {
+void CubeRenderer::draw(WindowSize framebuffer, const PaneArea& area, const CubeFrame& frame) {
+    if (area.width == 0U || area.height == 0U || area.x + area.width > framebuffer.width
+        || area.y + area.height > framebuffer.height) {
         return;
     }
-    const vne::xwin::WindowSize pane{area.width, area.height};
-    const float width = static_cast<float>(area.width);
-    const float height = static_cast<float>(area.height);
+    const WindowSize pane{area.width, area.height};
+    const auto width = static_cast<float>(area.width);
+    const auto height = static_cast<float>(area.height);
 
     // GL counts from the bottom. The scissor keeps the clear inside the area.
     const auto left = static_cast<GLint>(area.x);
@@ -231,11 +268,11 @@ void CubeRenderer::draw(vne::xwin::WindowSize framebuffer, const PaneArea& area,
 
     glUseProgram(program_);
     glEnable(GL_DEPTH_TEST);
-    const Matrix transform =
-        multiply(perspective(0.8F, width / height, 0.1F, 100.0F), view(frame.yaw, frame.pitch, frame.distance));
+    const Matrix transform = multiply(perspective(kFieldOfView, width / height, kNearPlane, kFarPlane),
+                                      view(frame.yaw, frame.pitch, frame.distance));
     glUniformMatrix4fv(transform_location_, 1, GL_FALSE, transform.data());
     glBindVertexArray(cube_array_);
-    glDrawArrays(GL_TRIANGLES, 0, 36);
+    glDrawArrays(GL_TRIANGLES, 0, kCubeVertexCount);
 
     // Flat rectangles on top, in pixels.
     glDisable(GL_DEPTH_TEST);
@@ -247,8 +284,8 @@ void CubeRenderer::draw(vne::xwin::WindowSize framebuffer, const PaneArea& area,
         drawRect(pane, width - border, 0.0F, border, height);
     }
     if (frame.marker) {
-        const float thickness = std::max(2.0F, frame.border_pixels / 2.0F);
-        const float arm = thickness * 5.0F;
+        const float thickness = std::max(kMinMarkerThickness, frame.border_pixels / 2.0F);
+        const float arm = thickness * kMarkerArmPerThickness;
         drawRect(pane, frame.marker->x - arm, frame.marker->y - thickness / 2.0F, arm * 2.0F, thickness);
         drawRect(pane, frame.marker->x - thickness / 2.0F, frame.marker->y - arm, thickness, arm * 2.0F);
     }
@@ -256,28 +293,41 @@ void CubeRenderer::draw(vne::xwin::WindowSize framebuffer, const PaneArea& area,
     glDisable(GL_SCISSOR_TEST);
 }
 
-void CubeRenderer::clear(vne::xwin::WindowSize framebuffer) {
+void CubeRenderer::finish() {
+    glFinish();
+}
+
+void CubeRenderer::clear(WindowSize framebuffer) {
     glViewport(0, 0, static_cast<GLsizei>(framebuffer.width), static_cast<GLsizei>(framebuffer.height));
     glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
-void CubeRenderer::drawRect(vne::xwin::WindowSize framebuffer, float x, float y, float width, float height) {
+void CubeRenderer::drawRect(WindowSize framebuffer, float x, float y, float width, float height) {
     const float left = x / static_cast<float>(framebuffer.width) * 2.0F - 1.0F;
     const float right = (x + width) / static_cast<float>(framebuffer.width) * 2.0F - 1.0F;
     const float top = 1.0F - y / static_cast<float>(framebuffer.height) * 2.0F;
     const float bottom = 1.0F - (y + height) / static_cast<float>(framebuffer.height) * 2.0F;
 
-    const Vertex corner[4] = {{{left, bottom, 0.0F}, {1.0F, 1.0F, 1.0F}},
-                              {{right, bottom, 0.0F}, {1.0F, 1.0F, 1.0F}},
-                              {{right, top, 0.0F}, {1.0F, 1.0F, 1.0F}},
-                              {{left, top, 0.0F}, {1.0F, 1.0F, 1.0F}}};
-    const Vertex triangles[6] = {corner[0], corner[1], corner[2], corner[0], corner[2], corner[3]};
+    constexpr std::array<float, 3> kWhite{1.0F, 1.0F, 1.0F};
+    const std::array<Vertex, 4> corners{{{{left, bottom, 0.0F}, kWhite},
+                                         {{right, bottom, 0.0F}, kWhite},
+                                         {{right, top, 0.0F}, kWhite},
+                                         {{left, top, 0.0F}, kWhite}}};
+    const std::array<Vertex, kRectVertexCount> triangles{corners[0],
+                                                         corners[1],
+                                                         corners[2],
+                                                         corners[0],
+                                                         corners[2],
+                                                         corners[3]};
 
     glBindVertexArray(rect_array_);
     glBindBuffer(GL_ARRAY_BUFFER, rect_buffer_);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(triangles), triangles, GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(sizeof(Vertex) * triangles.size()),
+                 triangles.data(),
+                 GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, kRectVertexCount);
 }
 
 }  // namespace vne::xwin::examples

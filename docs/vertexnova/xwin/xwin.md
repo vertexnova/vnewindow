@@ -155,7 +155,7 @@ Wayland when that backend is built and `WAYLAND_DISPLAY` is set, otherwise X11. 
 
 - While a window is being resized, presenting can stall because the driver reallocates its buffers.
   On an NVIDIA GB10 (driver 580, GNOME on X11) frames averaged about 24 ms with spikes over 100 ms,
-  against 16.7 ms at rest, the same in a bare Xlib and EGL program. `example_08_gl_cube` logs it.
+  against 16.7 ms at rest, the same in a bare Xlib and EGL program. `example_10_gl_cube` logs it.
 - On X11 the window takes part in `_NET_WM_SYNC_REQUEST` (needs `libXext`): the compositor waits for
   the frame of each new size during an edge drag. The library answers on the `processEvents()` after
   the one that delivered the resize, so render once per pump.

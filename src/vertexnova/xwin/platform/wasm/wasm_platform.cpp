@@ -21,10 +21,80 @@
 #include <emscripten/emscripten.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <string_view>
 
+// clang-format off
 EM_JS(int, vne_xwin_has_shell, (), { return (typeof window != 'undefined' && window.VneShell) ? 1 : 0; });
 EM_JS(int, vne_xwin_screen_width, (), { return (typeof screen != 'undefined') ? (screen.width | 0) : 0; });
 EM_JS(int, vne_xwin_screen_height, (), { return (typeof screen != 'undefined') ? (screen.height | 0) : 0; });
+
+/*
+ * A page may only read the system clipboard asynchronously, or synchronously inside a paste event.
+ * So the text is kept here: every paste into the page (Ctrl+V or Cmd+V) and every write by the
+ * program replace it, and a copy event (Ctrl+C or Cmd+C) on a canvas hands it to the system. Empty
+ * text counts once set; until then a copy keeps the browser's own behavior.
+ */
+EM_JS(void, vne_xwin_clipboard_connect, (), {
+    if (typeof document == 'undefined' || Module.vneClipboard) {
+        return;
+    }
+    var clipboard = { text: "", hasText: false };
+    clipboard.onPaste = function(event) {
+        // A paste without text, such as an image, clears the text and leaves none to copy.
+        if (event.clipboardData) {
+            var types = Array.prototype.slice.call(event.clipboardData.types || []);
+            clipboard.text = event.clipboardData.getData('text/plain');
+            clipboard.hasText = types.indexOf('text/plain') >= 0;
+        }
+    };
+    clipboard.onCopy = function(event) {
+        var target = document.activeElement;
+        if (clipboard.hasText && event.clipboardData && target && target.tagName == 'CANVAS') {
+            event.clipboardData.setData('text/plain', clipboard.text);
+            event.preventDefault();
+        }
+    };
+    document.addEventListener('paste', clipboard.onPaste);
+    document.addEventListener('copy', clipboard.onCopy);
+    Module.vneClipboard = clipboard;
+});
+EM_JS(void, vne_xwin_clipboard_disconnect, (), {
+    var clipboard = Module.vneClipboard;
+    if (clipboard) {
+        document.removeEventListener('paste', clipboard.onPaste);
+        document.removeEventListener('copy', clipboard.onCopy);
+        Module.vneClipboard = undefined;
+    }
+});
+EM_JS(void, vne_xwin_clipboard_set, (const char* utf8), {
+    var text = UTF8ToString(utf8);
+    if (Module.vneClipboard) {
+        Module.vneClipboard.text = text;
+        Module.vneClipboard.hasText = true;
+    }
+    // Works while the page has the focus; Safari also wants a key press or click just before.
+    if (typeof navigator != 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function(error) {
+            console.warn('vne::xwin: the browser refused the clipboard (' + error + '); Ctrl+C copies it.');
+        });
+    }
+});
+EM_JS_DEPS(vne_xwin_clipboard, "$stringToNewUTF8");
+EM_JS(char*, vne_xwin_clipboard_get, (), {
+    return stringToNewUTF8(Module.vneClipboard ? Module.vneClipboard.text : "");
+});
+// clang-format on
+
+namespace {
+
+/** Ctrl or Cmd with C, V or X: the browser has to see these to raise its copy and paste events. */
+bool isClipboardShortcut(const EmscriptenKeyboardEvent& event) {
+    const std::string_view code(event.code);
+    return (event.ctrlKey || event.metaKey) && (code == "KeyC" || code == "KeyV" || code == "KeyX");
+}
+
+}  // namespace
 
 namespace vne::xwin {
 
@@ -42,7 +112,7 @@ EM_BOOL WasmPlatform::keyCallback(int event_type, const EmscriptenKeyboardEvent*
         mapEmscriptenKey(event->code),
         event_type == EMSCRIPTEN_EVENT_KEYDOWN,
         mapEmscriptenModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey));
-    return EM_TRUE;
+    return isClipboardShortcut(*event) ? EM_FALSE : EM_TRUE;
 }
 
 EM_BOOL WasmPlatform::visibilityCallback(int /*event_type*/,
@@ -87,6 +157,7 @@ bool WasmPlatform::connect(std::string& /*error*/) {
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::keyCallback);
     emscripten_set_visibilitychange_callback(this, 1, &WasmPlatform::visibilityCallback);
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::resizeCallback);
+    vne_xwin_clipboard_connect();
     is_connected_ = true;
     return true;
 }
@@ -99,6 +170,7 @@ void WasmPlatform::disconnect() {
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, 0, nullptr);
     emscripten_set_visibilitychange_callback(nullptr, 0, nullptr);
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, 0, nullptr);
+    vne_xwin_clipboard_disconnect();
     is_connected_ = false;
 }
 
@@ -142,10 +214,15 @@ void WasmPlatform::focus(WasmNativeWindow& window) {
     window.controller().notifyFocus(true);
 }
 
-void WasmPlatform::setClipboardText(const std::string& /*utf8_text*/) {}
+void WasmPlatform::setClipboardText(const std::string& utf8_text) {
+    vne_xwin_clipboard_set(utf8_text.c_str());
+}
 
 std::string WasmPlatform::clipboardText() {
-    return {};
+    char* text = vne_xwin_clipboard_get();
+    std::string result(text != nullptr ? text : "");
+    std::free(text);
+    return result;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -174,6 +251,7 @@ WindowCapabilities WasmPlatform::capabilities() const {
     capabilities.fullscreen = true;
     capabilities.transparency = true;
     capabilities.cursor = true;
+    capabilities.clipboard = true;
     return capabilities;
 }
 

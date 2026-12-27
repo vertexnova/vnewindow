@@ -10,7 +10,11 @@
  * ----------------------------------------------------------------------
  */
 
-/** @file cube_view.h One window that shows the cube: its context and renderer, destroyed in order. */
+/**
+ * @file cube_view.h
+ *
+ * One window that shows the cube: its context and its renderer, destroyed in order.
+ */
 
 #include "common/gl/cube_renderer.h"
 #include "common/gl/gl_context.h"
@@ -25,12 +29,16 @@
 
 namespace vne::xwin::examples {
 
+/** @brief One part of a window and what the cube shows there. */
 struct CubePane {
     PaneArea area;
     CubeFrame frame;
 };
 
-/** The pointer is in window units; everything drawn is in framebuffer pixels. */
+/**
+ * @brief Converts a pointer position from window units to framebuffer pixels, the units of
+ *        everything drawn.
+ */
 [[nodiscard]] inline CubeFrame::Point toFramebuffer(const vne::xwin::Window& window, float x, float y) {
     const vne::xwin::WindowSize size = window.getSize();
     const vne::xwin::WindowSize pixels = window.getFramebufferSize();
@@ -41,15 +49,21 @@ struct CubePane {
             y * static_cast<float>(pixels.height) / static_cast<float>(size.height)};
 }
 
+/**
+ * @brief The cube in one window.
+ *
+ * @warning Not thread-safe. Create, use and destroy it on one thread, before the window is removed;
+ *          see IGlContext.
+ */
 class CubeView {
    public:
     /** @return nullptr with the reason logged. */
     [[nodiscard]] static std::unique_ptr<CubeView> create(std::shared_ptr<vne::xwin::Window> window) {
-        auto context = GlContext::create(window);
+        std::unique_ptr<IGlContext> context = createGlContext(window);
         if (!context) {
             return nullptr;
         }
-        auto renderer = CubeRenderer::create();
+        std::unique_ptr<CubeRenderer> renderer = CubeRenderer::create();
         if (!renderer) {
             return nullptr;
         }
@@ -61,10 +75,12 @@ class CubeView {
     }
 
     ~CubeView() {
-        // GL objects can only be deleted while their context is current.
-        if (context_ && context_->makeCurrent()) {
-            renderer_.reset();
+        // GL objects are deleted only while their context is current. When it cannot be bound,
+        // destroying the context frees them instead.
+        if (renderer_ && !context_->bind()) {
+            renderer_->abandonGlObjects();
         }
+        renderer_.reset();
     }
 
     CubeView(const CubeView&) = delete;
@@ -72,20 +88,48 @@ class CubeView {
     CubeView(CubeView&&) = delete;
     CubeView& operator=(CubeView&&) = delete;
 
+    /** @brief Draws @p frame over the whole framebuffer and presents it. */
     FrameTiming render(const CubeFrame& frame) {
+        if (!context_->makeCurrent()) {
+            return {};
+        }
+        // Read after makeCurrent(), which follows a size change, so the pane covers the drawable.
         const vne::xwin::WindowSize size = window_->getFramebufferSize();
         const CubePane pane{{0U, 0U, size.width, size.height}, frame};
-        return render(std::span<const CubePane>(&pane, 1U));
+        return present(size, std::span<const CubePane>(&pane, 1U));
     }
 
-    /** Draws every pane and presents once. */
+    /** @brief Draws every pane and presents once. */
     FrameTiming render(std::span<const CubePane> panes) {
         if (!context_->makeCurrent()) {
             return {};
         }
+        return present(window_->getFramebufferSize(), panes);
+    }
+
+    /**
+     * @brief Waits until the GPU has carried out every frame drawn so far.
+     * @return False when the context cannot be bound, so the wait did not run.
+     */
+    [[nodiscard]] bool finish() {
+        if (!context_->bind()) {
+            return false;
+        }
+        renderer_->finish();
+        return true;
+    }
+
+    /** @copydoc IGlContext::setVSync */
+    bool setVSync(bool is_enabled) { return context_->setVSync(is_enabled); }
+    [[nodiscard]] const std::shared_ptr<vne::xwin::Window>& window() const noexcept { return window_; }
+
+   private:
+    CubeView() = default;
+
+    /** Draws @p panes into a framebuffer of @p size with the context current, then presents. */
+    FrameTiming present(vne::xwin::WindowSize size, std::span<const CubePane> panes) {
         using Clock = std::chrono::steady_clock;
         using Milliseconds = std::chrono::duration<float, std::milli>;
-        const vne::xwin::WindowSize size = window_->getFramebufferSize();
         const Clock::time_point start = Clock::now();
         if (panes.size() > 1U) {
             // What no pane covers shows as the dividing lines.
@@ -99,14 +143,8 @@ class CubeView {
         return {Milliseconds(drawn - start).count(), Milliseconds(Clock::now() - drawn).count()};
     }
 
-    bool setVSync(bool enabled) { return context_->setVSync(enabled); }
-    [[nodiscard]] const std::shared_ptr<vne::xwin::Window>& window() const noexcept { return window_; }
-
-   private:
-    CubeView() = default;
-
     std::shared_ptr<vne::xwin::Window> window_;
-    std::unique_ptr<GlContext> context_;
+    std::unique_ptr<IGlContext> context_;
     std::unique_ptr<CubeRenderer> renderer_;
 };
 

@@ -116,7 +116,7 @@ check_emscripten() {
     fi
 
     if ! command -v emcmake >/dev/null 2>&1; then
-        echo "ERROR: emcmake not found. Make sure the full Emscripten SDK is activated."
+        echo "ERROR: emcmake not found. Activate the full Emscripten SDK."
         exit 1
     fi
 
@@ -193,19 +193,34 @@ run_serve() {
     echo "Press Ctrl+C to stop."
     echo ""
 
+    # http.server.ThreadingHTTPServer exists from Python 3.7 on.
     local py_cmd=""
-    if command -v python3 >/dev/null 2>&1; then
-        py_cmd=python3
-    elif command -v python >/dev/null 2>&1 \
-        && python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 0) else 1)' 2>/dev/null; then
-        py_cmd=python
-    fi
+    local candidate
+    for candidate in python3 python; do
+        if command -v "$candidate" >/dev/null 2>&1 \
+            && "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)' 2>/dev/null; then
+            py_cmd="$candidate"
+            break
+        fi
+    done
     if [ -z "$py_cmd" ]; then
-        echo "ERROR: Python 3 not found. Install Python 3 to use --serve."
+        echo "ERROR: Python 3.7 or later not found. Install it to use --serve."
         exit 1
     fi
     cd "$SERVE_DIR"
-    "$py_cmd" -m http.server 8080
+    # Threads need SharedArrayBuffer, which a browser only offers to a cross-origin isolated page.
+    "$py_cmd" -c '
+import http.server
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+http.server.ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+'
 }
 
 # ---------------------------------------------------------------------------

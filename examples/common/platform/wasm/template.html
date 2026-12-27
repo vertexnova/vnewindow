@@ -239,12 +239,12 @@
 
     <div id="vne-desktop"></div>
 
-    <div id="overlay">
-        <div class="spinner"></div>
+    <div id="overlay" role="status">
+        <div class="spinner" aria-hidden="true"></div>
         <div id="loading-text">Initializing&hellip;</div>
     </div>
 
-    <div id="error-overlay">
+    <div id="error-overlay" role="alert">
         <div id="error-title">Initialization failed</div>
         <div id="error-msg"></div>
     </div>
@@ -267,6 +267,9 @@
         let focusedId = null;
         let zCounter = 10;
         const TITLEBAR_H = 28;
+        // Panels are tiled until the program moves or resizes a window itself; from then on every
+        // panel keeps the geometry it was given, as on a desktop.
+        let isFloating = false;
 
         function canvasIdFor(id, isPrimary) {
             return isPrimary ? 'canvas' : ('canvas-' + id);
@@ -348,8 +351,12 @@
                     Module.canvas = canvas;
                 }
 
-                // Opening a window shrinks every other cell, so the whole grid is recomputed.
-                this._retile();
+                if (isFloating) {
+                    this._place(panel, x, y, width, height);
+                } else {
+                    // Opening a window shrinks every other cell, so the whole grid is recomputed.
+                    this._retile();
+                }
                 updateStatus();
 
                 return canvas;
@@ -361,13 +368,8 @@
                     return this.createWindow(id, title, width, height, x, y, isPrimary);
                 }
                 panel.querySelector('.vne-titlebar').textContent = title;
-                panel.dataset.contentW = String(width);
-                panel.dataset.contentH = String(height);
-                if (!panel.classList.contains('fills')) {
-                    panel.style.left = x + 'px';
-                    panel.style.top = y + 'px';
-                    panel.style.width = width + 'px';
-                    panel.style.height = (height + TITLEBAR_H) + 'px';
+                if (isFloating) {
+                    this._place(panel, x, y, width, height);
                 }
                 return canvasFor(id, isPrimary);
             },
@@ -381,8 +383,10 @@
                     focusedId = null;
                     updateStatus();
                 }
-                // Closing frees its cell; the survivors divide the desktop again.
-                this._retile();
+                if (!isFloating) {
+                    // Closing frees its cell; the survivors divide the desktop again.
+                    this._retile();
+                }
             },
 
             focusWindow(id) {
@@ -410,9 +414,10 @@
 
             setPosition(id, x, y) {
                 const panel = panelFor(id);
-                if (!panel || panel.classList.contains('fills')) {
+                if (!panel) {
                     return;
                 }
+                this._float();
                 panel.style.left = x + 'px';
                 panel.style.top = y + 'px';
             },
@@ -422,15 +427,39 @@
                 if (!panel) {
                     return;
                 }
-                // Fill mode follows the desktop. Keep the original logical size so exiting
-                // fill (multi-window) does not create a desktop-sized floating panel.
-                if (panel.classList.contains('fills')) {
+                this._float();
+                this._place(panel, panel.offsetLeft, panel.offsetTop, width, height);
+            },
+
+            /** Ends tiling: every panel stays where the grid put it, and moves only when told to. */
+            _float() {
+                if (isFloating) {
                     return;
                 }
+                isFloating = true;
+                desktop.querySelectorAll('.vne-window').forEach((panel) => {
+                    const left = panel.offsetLeft;
+                    const top = panel.offsetTop;
+                    const width = panel.offsetWidth;
+                    const height = panel.offsetHeight;
+                    panel.classList.remove('fills');
+                    panel.style.left = left + 'px';
+                    panel.style.top = top + 'px';
+                    panel.style.width = width + 'px';
+                    panel.style.height = height + 'px';
+                });
+            },
+
+            /** Puts a panel at x, y with a canvas area of width x height. */
+            _place(panel, x, y, width, height) {
+                // Panels are border-box, so their size includes the border and the title bar.
+                const border = panel.offsetWidth - panel.clientWidth;
+                panel.style.left = x + 'px';
+                panel.style.top = y + 'px';
+                panel.style.width = (width + border) + 'px';
+                panel.style.height = (height + TITLEBAR_H + border) + 'px';
                 panel.dataset.contentW = String(width);
                 panel.dataset.contentH = String(height);
-                panel.style.width = width + 'px';
-                panel.style.height = (height + TITLEBAR_H) + 'px';
             },
 
             /** Content (canvas) CSS size for a panel - used by C++ for backing-store sync. */
@@ -466,7 +495,7 @@
             _retile() {
                 const panels = Array.from(desktop.querySelectorAll('.vne-window'));
                 const n = panels.length;
-                if (n === 0) {
+                if (n === 0 || isFloating) {
                     return;
                 }
 

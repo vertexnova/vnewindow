@@ -49,7 +49,7 @@ PLATFORM="iOS"
 COMPILER="clang"
 
 usage() {
-  echo "Usage: $0 [-t <build_type>] [-a <action>] [-l <lib_type>] [-clean] [-j <jobs>] [-xcode] [-xcode-only] [-simulator] [-device] [-deployment-target <version>] [--with-tests] [--with-examples]"
+  echo "Usage: $0 [-t <build_type>] [-a <action>] [-l <lib_type>] [-clean] [-j <jobs>] [-xcode] [-xcode-only] [-simulator] [-device] [-deployment-target <version>] [--with-tests] [--with-examples] [--no-examples]"
   echo "Options:"
   echo "  -t <build_type>    Debug|Release|RelWithDebInfo|MinSizeRel"
   echo "  -a <action>        configure|build|configure_and_build|test|xcode|xcode_build"
@@ -62,7 +62,8 @@ usage() {
   echo "  -device            Build for iOS Device"
   echo "  -deployment-target iOS deployment target (default: 15.0)"
   echo "  --with-tests       Enable VNE_XWIN_TESTS=ON (off by default for iOS)"
-  echo "  --with-examples    Enable VNE_XWIN_EXAMPLES=ON (off by default for iOS)"
+  echo "  --with-examples    Build examples (default)"
+  echo "  --no-examples      Skip examples"
   echo ""
   echo "Examples:"
   echo "  $0 -t Debug -a configure_and_build -simulator"
@@ -124,7 +125,7 @@ XCODE_ONLY=false
 GENERATE_XCODE=false
 IOS_DEPLOYMENT_TARGET="15.0"
 WITH_TESTS=false
-WITH_EXAMPLES=false
+WITH_EXAMPLES=true
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -171,6 +172,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --with-examples)
             WITH_EXAMPLES=true
+            shift
+            ;;
+        --no-examples)
+            WITH_EXAMPLES=false
             shift
             ;;
         -h|--help)

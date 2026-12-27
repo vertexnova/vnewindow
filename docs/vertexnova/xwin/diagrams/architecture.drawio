@@ -10,7 +10,7 @@
                 <mxCell id="b0-label" value="Consumers&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;call the API&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#1565c0;strokeColor=#1565c0;fontColor=#ffffff;fontStyle=1;fontSize=12;align=center;verticalAlign=middle;" parent="1" vertex="1">
                     <mxGeometry x="24" y="40" width="168" height="96" as="geometry"/>
                 </mxCell>
-                <mxCell id="b0-c0" value="Application / examples&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;ExampleBase · ExampleRunner&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1565c0;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#0d47a1;" parent="1" vertex="1">
+                <mxCell id="b0-c0" value="Application / examples&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;IExample · ExampleRunner&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1565c0;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#0d47a1;" parent="1" vertex="1">
                     <mxGeometry x="216" y="62" width="416" height="52" as="geometry"/>
                 </mxCell>
                 <mxCell id="b0-c1" value="vnerhi / vnegfx&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;NativeWindowHandle -&gt; ISurface&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1565c0;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#0d47a1;" parent="1" vertex="1">
