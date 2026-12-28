@@ -8,423 +8,82 @@
 # Autodoc:   yes
 #==============================================================================
 
+# VneCrossWindow - native windows, input and monitors (vne::xwin).
+#
+# This file only sets the project up and includes the cmake/ modules in order; cmake/README.md describes each module
+# and every cache option.
+#   1. Project, version, paths
+#   2. cmake/VneXwinPlatform.cmake         VNE_TARGET_PLATFORM
+#   3. cmake/VneXwinOptions.cmake          library type, options, presets
+#   4. cmake/VneXwinTargetHelpers.cmake    warnings, build settings, wasm memory model
+#   5. cmake/VneXwinDeps.cmake             vnecommon, vnelogging, vneevents
+#   6. cmake/VneXwinInstrumentation.cmake  coverage and sanitizers, for this project only
+#   7. src/                                vnexwin; its backends are in cmake/VneXwinBackends.cmake
+#   8. tests/ and examples/
+#   9. cmake/VneXwinDocs.cmake             vnexwin_doc_doxygen
+#  10. cmake/VneXwinInstall.cmake          install rules
+#
+# Used as a subproject by vnerhi (cmake/VneRhiDeps.cmake) and vnegfx (cmake/VneGfxDeps.cmake). Keep the VNE_XWIN_*
+# options and the target names vnexwin and vne::xwin stable: those projects use them.
+
 cmake_minimum_required(VERSION 3.19)
 
-# Single source of truth for version (updated by release-please on release)
-set(VERSION_FILE "${CMAKE_CURRENT_LIST_DIR}/VERSION")
-if(EXISTS "${VERSION_FILE}")
-    file(READ "${VERSION_FILE}" VERSION_FROM_FILE)
-    string(STRIP "${VERSION_FROM_FILE}" VERSION_FROM_FILE)
-    if(VERSION_FROM_FILE)
-        set(PROJECT_VERSION_INIT "${VERSION_FROM_FILE}")
-    endif()
-endif()
-if(NOT DEFINED PROJECT_VERSION_INIT)
-    set(PROJECT_VERSION_INIT "1.0.0")
-endif()
-
+# Single source of truth for the version (updated by release-please on release).
+file(READ "${CMAKE_CURRENT_LIST_DIR}/VERSION" _vnexwin_version)
+string(STRIP "${_vnexwin_version}" _vnexwin_version)
 # Root enables C so nested gtest project(LANGUAGES CXX C) does not leave C half-configured
 # (Clang CI: missing CMAKE_C_COMPILE_OBJECT when parent was CXX-only).
-project(vnewindow VERSION ${PROJECT_VERSION_INIT} LANGUAGES C CXX)
+project(vnewindow VERSION ${_vnexwin_version} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# CMake modules from vnecmake submodule (cmake/vnecmake)
-set(VNE_DEPS_INTERNAL_DIR ${PROJECT_SOURCE_DIR}/deps/internal)
-set(VNE_DEPS_EXTERNAL_DIR ${PROJECT_SOURCE_DIR}/deps/external)
-set(VNECMAKE_MODULES "${PROJECT_SOURCE_DIR}/cmake/vnecmake/modules")
-if(NOT EXISTS "${VNECMAKE_MODULES}/VneUseDep.cmake")
-    message(FATAL_ERROR "vnecmake not found at cmake/vnecmake. Run: git submodule update --init --recursive")
-endif()
-list(APPEND CMAKE_MODULE_PATH "${VNECMAKE_MODULES}")
-
-include(ProjectSetup)
-
-#==============================================================================
-# Platform Detection
-#==============================================================================
-if(DEFINED VNE_TARGET_PLATFORM)
-    message(STATUS "Using manually specified target platform: ${VNE_TARGET_PLATFORM}")
-else()
-    if(EMSCRIPTEN)
-        set(VNE_TARGET_PLATFORM "Web")
-    elseif(WIN32)
-        set(VNE_TARGET_PLATFORM "Windows")
-    elseif(APPLE)
-        if(VISIONOS OR ${CMAKE_SYSTEM_NAME} STREQUAL "visionOS")
-            set(VNE_TARGET_PLATFORM "visionOS")
-        elseif(IOS OR ${CMAKE_SYSTEM_NAME} STREQUAL "iOS")
-            set(VNE_TARGET_PLATFORM "iOS")
-        else()
-            set(VNE_TARGET_PLATFORM "macOS")
-        endif()
-    elseif(UNIX)
-        if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-            set(VNE_TARGET_PLATFORM "Linux")
-        elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Android")
-            set(VNE_TARGET_PLATFORM "Android")
-        else()
-            message(FATAL_ERROR "Unsupported UNIX platform: ${CMAKE_SYSTEM_NAME}")
-        endif()
-    else()
-        message(FATAL_ERROR "Unsupported platform")
-    endif()
-endif()
-message(STATUS "Detected platform: ${VNE_TARGET_PLATFORM}")
-
-#==============================================================================
-# Platform-specific compile definitions
-#==============================================================================
-if(VNE_TARGET_PLATFORM STREQUAL "macOS")
-    add_compile_definitions(VNE_PLATFORM_MACOS)
-elseif(VNE_TARGET_PLATFORM STREQUAL "iOS")
-    add_compile_definitions(VNE_PLATFORM_IOS)
-elseif(VNE_TARGET_PLATFORM STREQUAL "visionOS")
-    add_compile_definitions(VNE_PLATFORM_VISIONOS)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Windows")
-    add_compile_definitions(VNE_PLATFORM_WIN)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Linux")
-    add_compile_definitions(VNE_PLATFORM_LINUX)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Android")
-    add_compile_definitions(VNE_PLATFORM_ANDROID)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Web")
-    add_compile_definitions(VNE_PLATFORM_WEB)
-endif()
-
-# Library type + PIC must be decided before add_subdirectory(deps): embedded static
-# libs (vneevents, vnelogging) must compile with -fPIC when linked into libvnexwin.so.
-set(VNE_XWIN_LIB_TYPE "shared" CACHE STRING "Library type for vne::xwin: static or shared (one per build)")
-set_property(CACHE VNE_XWIN_LIB_TYPE PROPERTY STRINGS "static" "shared")
-if(NOT VNE_XWIN_LIB_TYPE STREQUAL "static" AND NOT VNE_XWIN_LIB_TYPE STREQUAL "shared")
-    message(FATAL_ERROR
-        "VNE_XWIN_LIB_TYPE must be 'static' or 'shared'. Got: ${VNE_XWIN_LIB_TYPE}")
-endif()
-# A web page loads one wasm module, so the libraries are linked into it as .a files (as vnelogging does).
-# Older Emscripten versions did this silently; newer ones build real .so files, and linking them fails.
-if(EMSCRIPTEN AND VNE_XWIN_LIB_TYPE STREQUAL "shared")
-    message(STATUS "VneCrossWindow: Emscripten builds are always static; using VNE_XWIN_LIB_TYPE=static")
-    set(VNE_XWIN_LIB_TYPE "static" CACHE STRING "Library type for vne::xwin: static or shared (one per build)" FORCE)
-endif()
-if(VNE_XWIN_LIB_TYPE STREQUAL "shared")
-    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-    message(STATUS "VneCrossWindow: VNE_XWIN_LIB_TYPE=shared -> CMAKE_POSITION_INDEPENDENT_CODE=ON (before deps)")
-endif()
-
-# Embedded deps must match vne::xwin's library kind so process-wide singletons
-# (EventManager, InputManager) live in one module on Windows shared builds.
-set(VNEEVENTS_LIB_TYPE "${VNE_XWIN_LIB_TYPE}" CACHE STRING "" FORCE)
-set(VNE_LOGGING_LIB_TYPE "${VNE_XWIN_LIB_TYPE}" CACHE STRING "" FORCE)
-
-#==============================================================================
-# Internal Libraries (deps/internal) - use if already in build, else add
-#==============================================================================
-include(VneUseDep)
-
-function(_vnetemplate_configure_vnecommon_dep)
-    get_property(_vt_build_examples_ty CACHE BUILD_EXAMPLES PROPERTY TYPE)
-    if(NOT _vt_build_examples_ty STREQUAL "NOTFOUND" AND _vt_build_examples_ty)
-        set(_vt_build_examples_saved "${BUILD_EXAMPLES}")
-    endif()
-    vne_use_dep(TARGET vne::common SUBDIR "${VNE_DEPS_INTERNAL_DIR}/vnecommon" BINARY_DIR "${CMAKE_BINARY_DIR}/deps/internal/vnecommon"
-        CACHE_VARS BUILD_EXAMPLES OFF)
-    if(DEFINED _vt_build_examples_saved)
-        set(BUILD_EXAMPLES "${_vt_build_examples_saved}" CACHE BOOL "" FORCE)
-    else()
-        unset(BUILD_EXAMPLES CACHE)
-    endif()
-endfunction()
-_vnetemplate_configure_vnecommon_dep()
-
-function(_vnetemplate_configure_vnelogging_dep)
-    get_property(_vt_build_tests_ty CACHE BUILD_TESTS PROPERTY TYPE)
-    if(NOT _vt_build_tests_ty STREQUAL "NOTFOUND" AND _vt_build_tests_ty)
-        set(_vt_build_tests_saved "${BUILD_TESTS}")
-    endif()
-    get_property(_vt_build_examples_ty CACHE BUILD_EXAMPLES PROPERTY TYPE)
-    if(NOT _vt_build_examples_ty STREQUAL "NOTFOUND" AND _vt_build_examples_ty)
-        set(_vt_build_examples_saved "${BUILD_EXAMPLES}")
-    endif()
-    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    vne_use_dep(TARGET vne::logging SUBDIR "${VNE_DEPS_INTERNAL_DIR}/vnelogging" BINARY_DIR "${CMAKE_BINARY_DIR}/deps/internal/vnelogging"
-        CACHE_VARS BUILD_TESTS OFF BUILD_EXAMPLES OFF)
-    if(DEFINED _vt_build_tests_saved)
-        set(BUILD_TESTS "${_vt_build_tests_saved}" CACHE BOOL "" FORCE)
-    else()
-        unset(BUILD_TESTS CACHE)
-    endif()
-    if(DEFINED _vt_build_examples_saved)
-        set(BUILD_EXAMPLES "${_vt_build_examples_saved}" CACHE BOOL "" FORCE)
-    else()
-        unset(BUILD_EXAMPLES CACHE)
-    endif()
-endfunction()
-_vnetemplate_configure_vnelogging_dep()
-
-function(_vnecrosswindow_configure_vneevents_dep)
-    get_property(_vx_build_tests_ty CACHE BUILD_TESTS PROPERTY TYPE)
-    if(NOT _vx_build_tests_ty STREQUAL "NOTFOUND" AND _vx_build_tests_ty)
-        set(_vx_build_tests_saved "${BUILD_TESTS}")
-    endif()
-    get_property(_vx_build_examples_ty CACHE BUILD_EXAMPLES PROPERTY TYPE)
-    if(NOT _vx_build_examples_ty STREQUAL "NOTFOUND" AND _vx_build_examples_ty)
-        set(_vx_build_examples_saved "${BUILD_EXAMPLES}")
-    endif()
-    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    vne_use_dep(TARGET vne::events SUBDIR "${VNE_DEPS_INTERNAL_DIR}/vneevents" BINARY_DIR "${CMAKE_BINARY_DIR}/deps/internal/vneevents"
-        CACHE_VARS BUILD_TESTS OFF BUILD_EXAMPLES OFF ENABLE_DOXYGEN OFF)
-    if(DEFINED _vx_build_tests_saved)
-        set(BUILD_TESTS "${_vx_build_tests_saved}" CACHE BOOL "" FORCE)
-    else()
-        unset(BUILD_TESTS CACHE)
-    endif()
-    if(DEFINED _vx_build_examples_saved)
-        set(BUILD_EXAMPLES "${_vx_build_examples_saved}" CACHE BOOL "" FORCE)
-    else()
-        unset(BUILD_EXAMPLES CACHE)
-    endif()
-endfunction()
-_vnecrosswindow_configure_vneevents_dep()
-
-#==============================================================================
-# Emscripten memory model
-#==============================================================================
-# vne::xwin declares "SHELL:-pthread" PUBLIC, so the final link uses --shared-memory and wasm-ld
-# rejects any object built without atomics/bulk-memory. Our internal deps are added as
-# subdirectories and do not know that, so give them the same flag. Without this the library links
-# but this repo's own examples and tests fail with "--shared-memory is disallowed by <dep>.o".
-function(_vnecrosswindow_align_wasm_memory_model)
-    if(NOT (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "Emscripten"))
-        return()
-    endif()
-    foreach(_vx_dep_target ${ARGN})
-        if(TARGET ${_vx_dep_target})
-            # vnecommon is header-only, and an INTERFACE target accepts only INTERFACE scope.
-            get_target_property(_vx_dep_kind ${_vx_dep_target} TYPE)
-            if(_vx_dep_kind STREQUAL "INTERFACE_LIBRARY")
-                target_compile_options(${_vx_dep_target} INTERFACE "SHELL:-pthread")
-                target_link_options(${_vx_dep_target} INTERFACE "SHELL:-pthread")
-            else()
-                target_compile_options(${_vx_dep_target} PUBLIC "SHELL:-pthread")
-                target_link_options(${_vx_dep_target} PUBLIC "SHELL:-pthread")
-            endif()
-        endif()
-    endforeach()
-endfunction()
-
-_vnecrosswindow_align_wasm_memory_model(vnecommon vnelogging vneevents)
-
-# Include dirs and config
+# =============================================================================
+# Paths and CMake module path
+# =============================================================================
 set(VNE_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/include)
 set(VNE_SRC_DIR ${PROJECT_SOURCE_DIR}/src)
-configure_file(${PROJECT_SOURCE_DIR}/configs/config.h.in ${CMAKE_BINARY_DIR}/config.h)
-include_directories(${CMAKE_BINARY_DIR})
+set(VNE_DEPS_INTERNAL_DIR ${PROJECT_SOURCE_DIR}/deps/internal)
+set(VNE_DEPS_EXTERNAL_DIR ${PROJECT_SOURCE_DIR}/deps/external)
+set(VNE_XWIN_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated)
 
-#==============================================================================
-# Build Options
-#==============================================================================
-# Option naming and deps:
-# - VNE_XWIN_LIB_TYPE (+ PIC when shared) is set before internal deps; see block
-#   after platform compile definitions.
-# - Use VNE_XWIN_* for vne::xwin-only options so there is no conflict when
-#   this project is used as a submodule (parent can set VNE_XWIN_TESTS=OFF
-#   without affecting BUILD_TESTS used by other deps).
-# - BUILD_TESTS / BUILD_EXAMPLES are global; we force them (via VneUseDep
-#   CACHE_VARS) before add_subdirectory for each dep so deps do not build their
-#   own tests/examples when used as internal libs. We restore after each dep.
-# - ENABLE_COVERAGE, ENABLE_DOXYGEN, WARNINGS_AS_ERRORS are global: if multiple
-#   libs in deps/internal define the same option name, the first to run wins the
-#   default; -D from the command line applies to all. No duplicate option()
-#   definition (CMake uses cache), but behavior is "one value for the whole tree."
-#==============================================================================
-if(CMAKE_PROJECT_NAME STREQUAL "vnewindow")
-    set(VNE_XWIN_DEV_DEFAULT ON)
-else()
-    set(VNE_XWIN_DEV_DEFAULT OFF)
+if(NOT EXISTS "${PROJECT_SOURCE_DIR}/cmake/vnecmake/modules/VneUseDep.cmake")
+    message(FATAL_ERROR "vnecmake not found at cmake/vnecmake. Run: git submodule update --init --recursive")
 endif()
-option(VNE_XWIN_DEV "Dev build: enable tests (local development)" ${VNE_XWIN_DEV_DEFAULT})
-option(VNE_XWIN_CI "CI build: enable tests (e.g. -DVNE_XWIN_CI=ON in pipelines)" OFF)
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake/vnecmake/modules" "${PROJECT_SOURCE_DIR}/cmake")
 
-if(VNE_XWIN_CI)
-    set(VNE_XWIN_DEV OFF CACHE BOOL "" FORCE)
-endif()
+include(ProjectSetup)
+include(GNUInstallDirs)
 
-option(VNE_XWIN_TESTS "Build vne::xwin test suite (turn OFF when used as submodule)" ON)
-option(VNE_XWIN_EXAMPLES "Build vne::xwin example programs (turn OFF when used as submodule)" OFF)
+# =============================================================================
+# Platform, options, helpers, dependencies
+# =============================================================================
+include(VneXwinPlatform)
+include(VneXwinOptions)
+include(VneXwinTargetHelpers)
+include(VneXwinDeps)
+include(VneXwinInstrumentation)
 
-option(ENABLE_DOXYGEN "Enable Doxygen documentation builds" OFF)
-option(ENABLE_COVERAGE "Enable code coverage reporting" OFF)
-option(ENABLE_ASAN "Enable AddressSanitizer + UndefinedBehaviorSanitizer (Clang/GCC, Linux/macOS only)" OFF)
-option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+# Project name and version for the library. It has its own name and directory, because other VertexNova projects
+# write ${CMAKE_BINARY_DIR}/config.h.
+configure_file(${PROJECT_SOURCE_DIR}/configs/config.h.in ${VNE_XWIN_GENERATED_DIR}/xwin_config.h)
 
-#==============================================================================
-# Incompatible options: coverage and ASan/UBSan must not both be enabled
-# (--coverage + -fsanitize=... together produce noisy/incorrect results).
-#==============================================================================
-if(ENABLE_COVERAGE AND ENABLE_ASAN)
-    message(FATAL_ERROR
-        "ENABLE_COVERAGE and ENABLE_ASAN cannot both be ON. "
-        "Choose one: coverage (gcov/lcov) or ASan/UBSan. "
-        "Reconfigure with -DENABLE_COVERAGE=OFF or -DENABLE_ASAN=OFF.")
-endif()
-
-#==============================================================================
-# Coverage Support (gcov/lcov for CI; .gcda files generated when tests run)
-#==============================================================================
-if(ENABLE_COVERAGE)
-    include(FindCoverage OPTIONAL)
-    # Ensure coverage flags are applied (GCC/Clang) so .gcda files are emitted
-    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} --coverage")
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} --coverage")
-        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --coverage")
-    endif()
-endif()
-
-#==============================================================================
-# AddressSanitizer + UndefinedBehaviorSanitizer
-# Linux/macOS only; incompatible with coverage (--coverage + ASan = noise).
-#==============================================================================
-if(ENABLE_ASAN)
-    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT WIN32)
-        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
-        add_link_options(-fsanitize=address,undefined)
-    else()
-        message(WARNING "ENABLE_ASAN is only supported with GCC/Clang on Linux/macOS - ignoring.")
-    endif()
-endif()
-
-if(VNE_XWIN_CI)
-    # CI enables tests by default, but allow explicit -DVNE_XWIN_TESTS=OFF to override
-    # (e.g. iOS/Android cross-compile builds: Xcode requires bundle ID for test targets).
-    if(NOT DEFINED VNE_XWIN_TESTS OR VNE_XWIN_TESTS)
-        set(VNE_XWIN_TESTS ON CACHE BOOL "" FORCE)
-    endif()
-    set(VNE_XWIN_EXAMPLES OFF CACHE BOOL "" FORCE)
-    message(STATUS "VneCrossWindow: CI build -> VNE_XWIN_TESTS=${VNE_XWIN_TESTS}, VNE_XWIN_EXAMPLES=OFF")
-elseif(VNE_XWIN_DEV)
-    set(VNE_XWIN_TESTS ON CACHE BOOL "" FORCE)
-    set(VNE_XWIN_EXAMPLES ON CACHE BOOL "" FORCE)
-    message(STATUS "VneCrossWindow: DEV build -> VNE_XWIN_TESTS=ON, VNE_XWIN_EXAMPLES=ON")
-endif()
-
-#==============================================================================
-# Compiler Warnings
-#==============================================================================
-add_library(XwinWarnings INTERFACE)
-include(ProjectWarnings)
-set_project_warnings(XwinWarnings)
-add_library(vne::xwin::Warnings ALIAS XwinWarnings)
-
-#==============================================================================
-# Build Settings Interface Library
-#==============================================================================
-add_library(XwinBuildSettings INTERFACE)
-target_compile_features(XwinBuildSettings INTERFACE cxx_std_20)
-add_library(vne::xwin::BuildSettings ALIAS XwinBuildSettings)
-
-if(CMAKE_BUILD_TYPE MATCHES Debug)
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_BUILD_TYPE_DEBUG VNE_DEVELOPER_BUILD)
-elseif(CMAKE_BUILD_TYPE MATCHES Release)
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_BUILD_TYPE_RELEASE)
-elseif(CMAKE_BUILD_TYPE MATCHES RelWithDebInfo)
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_BUILD_TYPE_RELWITHDEBINFO)
-elseif(CMAKE_BUILD_TYPE MATCHES MinSizeRel)
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_BUILD_TYPE_MINSIZEREL)
-endif()
-
-if(VNE_TARGET_PLATFORM STREQUAL "Windows")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_WIN)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Linux")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_LINUX)
-elseif(VNE_TARGET_PLATFORM STREQUAL "macOS")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_MACOS)
-elseif(VNE_TARGET_PLATFORM STREQUAL "iOS")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_IOS)
-elseif(VNE_TARGET_PLATFORM STREQUAL "visionOS")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_VISIONOS)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Android")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_ANDROID)
-elseif(VNE_TARGET_PLATFORM STREQUAL "Web")
-    target_compile_definitions(XwinBuildSettings INTERFACE VNE_PLATFORM_WEB)
-endif()
-
-#==============================================================================
-# Add Library
-#==============================================================================
+# =============================================================================
+# Library, tests, examples
+# =============================================================================
 add_subdirectory(src)
 
-#==============================================================================
-# Tests
-#==============================================================================
 if(VNE_XWIN_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
-
-#==============================================================================
-# Examples
-#==============================================================================
 if(VNE_XWIN_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
-#==============================================================================
-# Documentation
-#==============================================================================
-if(ENABLE_DOXYGEN)
-    find_package(Doxygen QUIET OPTIONAL_COMPONENTS dot)
-    if(Doxygen_FOUND)
-        set(DOXYGEN_IN ${PROJECT_SOURCE_DIR}/docs/doxyfile.in)
-        set(DOXYGEN_OUT ${CMAKE_BINARY_DIR}/doxyfile)
-        set(DOXYGEN_HAVE_DOT ${DOXYGEN_DOT_FOUND})
-        configure_file(${DOXYGEN_IN} ${DOXYGEN_OUT} @ONLY)
-        add_custom_target(vnexwin_doc_doxygen ALL
-            COMMAND ${DOXYGEN_EXECUTABLE} ${DOXYGEN_OUT}
-            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-            COMMENT "Generating API documentation with Doxygen"
-            VERBATIM
-        )
-        message(STATUS "Doxygen target: vnexwin_doc_doxygen")
-    else()
-        message(STATUS "Doxygen not found. Install doxygen to build documentation.")
-    endif()
-endif()
-
-#==============================================================================
-# Installation
-# Use COMPONENT vnexwin so that `cmake --install . --component vnexwin`
-# installs only this library - not the internal deps (vnecommon, vnelogging)
-# which register their own install() rules via add_subdirectory.
-#==============================================================================
-include(GNUInstallDirs)
-install(TARGETS vnexwin XwinWarnings XwinBuildSettings
-    EXPORT VneXWinTargets
-    # COMPONENT applies only to the artifact kind it follows, so each kind names it.
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT vnexwin
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT vnexwin
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT vnexwin
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
-install(DIRECTORY include/vertexnova/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/vertexnova
-    COMPONENT vnexwin
-    FILES_MATCHING PATTERN "*.h")
-install(DIRECTORY src/vertexnova/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/vertexnova
-    COMPONENT vnexwin
-    FILES_MATCHING PATTERN "*.h")
-install(FILES ${CMAKE_BINARY_DIR}/config.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/vertexnova/xwin
-    COMPONENT vnexwin)
-
-install(EXPORT VneXWinTargets
-    FILE VneXWinTargets.cmake
-    NAMESPACE vne::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/VneCrossWindow
-    COMPONENT vnexwin
-)
-
-# GoogleTest is configured after the deps above, so its targets are aligned here rather than
-# with the rest. Without this the library and examples link but the test binary does not.
-_vnecrosswindow_align_wasm_memory_model(gtest gtest_main gmock gmock_main)
+# =============================================================================
+# Documentation and install
+# =============================================================================
+include(VneXwinDocs)
+include(VneXwinInstall)

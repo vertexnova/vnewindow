@@ -138,10 +138,12 @@ Every option is described in [scripts/README.md](scripts/README.md).
 | `VNE_XWIN_ENABLE_XCB` | `ON` | Also fill the XCB fields of the native handle, if `x11-xcb` is found |
 | `VNE_XWIN_ENABLE_WIN32`, `_COCOA`, `_UIKIT`, `_ANDROID`, `_WASM` | `ON` | Build that backend on its own platform; no effect elsewhere |
 | `VNE_XWIN_TEST_BROWSER` | empty | Chrome or Chromium executable that runs the web backend tests |
-| `ENABLE_DOXYGEN` | `OFF` | Add the `vnexwin_doc_doxygen` target; see the known issue in [docs/README.md](docs/README.md#api-reference-doxygen) |
+| `ENABLE_DOXYGEN` | `OFF` | Add the `vnexwin_doc_doxygen` target (top-level builds); see [docs/README.md](docs/README.md#api-reference-doxygen) |
 | `ENABLE_COVERAGE` | `OFF` | Coverage instrumentation (GCC, Clang) |
 | `ENABLE_ASAN` | `OFF` | AddressSanitizer and UBSan (GCC or Clang on Linux and macOS); not with coverage |
 | `WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings as errors |
+
+The CMake code is split into modules, described in [cmake/README.md](cmake/README.md).
 
 ### Library type
 

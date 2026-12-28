@@ -39,7 +39,7 @@
 #include "platform/android/android_platform.h"
 #endif
 
-#include "config.h"
+#include "xwin_config.h"
 
 #include <vertexnova/logging/logging.h>
 

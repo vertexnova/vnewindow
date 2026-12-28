@@ -11,7 +11,7 @@
 
 #include "vertexnova/xwin/xwin_version.h"
 
-#include "config.h"
+#include "xwin_config.h"
 
 namespace vne::xwin {
 
