@@ -2,130 +2,105 @@
 
 ## Overview
 
-VneCrossWindow (`vne::xwin`) provides cross-platform **native window surfaces** for the VertexNova ecosystem without GLFW. It owns window lifecycle, platform event pumping, and native handles for an external renderer (Vulkan, Metal, DirectX, WebGPU, OpenGL). xwin creates no graphics context and presents nothing: swapping, vsync and swapchains belong to the renderer.
+VneCrossWindow (`vne::xwin`) creates native windows on desktop, mobile and the web, manages their lifetime and handles
+their events. It gives the renderer the native handle and framebuffer size of each window. From these, the renderer
+creates its Vulkan, Metal, DirectX, WebGPU or OpenGL surface and controls the graphics context, swapchain, vsync and
+presentation.
 
 ![System Context](diagrams/context.svg)
 
-**Figure 1: Context Diagram**
+**Figure 1: Context diagram**
 
 | Element | Description |
 |---------|-------------|
-| C++ Application | Creates a ready manager via `WindowFactory`, opens windows, drains `vne::events` / polls `Input` |
-| VneCrossWindow (`vne::xwin`) | Factory, `WindowManager` and `Window` over OS backends |
+| C++ Application | Creates a manager with `WindowFactory`, opens windows, drains `vne::events` and polls `Input` |
+| VneCrossWindow (`vne::xwin`) | `WindowFactory`, `WindowManager` and `Window` over one backend |
 | Platform backends | Win32, Cocoa, X11, Wayland, UIKit, Android, WASM, Null |
-| VneEvents (`vne::events` / `Input`) | Typed event queue and input polling; xwin emits, the app drains |
+| VneEvents (`vne::events`) | Typed event queue and `Input` polling; xwin fills them, the application drains them |
 
 ## Architecture
 
-xwin is built by composition. The public classes are concrete and `final`; the rules every platform
-shares are written once; each backend only makes operating-system calls.
+`WindowManager` and `Window` are the concrete public classes. The rules that every platform shares are written once, and
+a backend only makes the operating-system calls.
 
-```mermaid
-flowchart TD
-    F[WindowFactory] --> M[WindowManager]
-    M -->|owns| W[Window]
-    M --> MC[WindowRegistry<br/>list, primary, focus, pump]
-    W --> WC[WindowController<br/>state, rules, events]
-    MC --> P[INativePlatform<br/>X11Platform, ...]
-    WC --> N[INativeWindow<br/>X11NativeWindow, ...]
-    P --> OS[Window system]
-    N --> OS
-```
+![Components](diagrams/components.svg)
 
-| Layer | Types | Where |
-|-------|-------|-------|
-| Public | `WindowFactory`, `WindowManager`, `Window`, `WindowDescriptor`, `WindowCapabilities`, `NativeWindowHandle` | `include/vertexnova/xwin/` |
-| Shared rules | `WindowRegistry`, `WindowController` (`common/`), `EventEmitter` | `src/vertexnova/xwin/` |
-| Backends | `INativePlatform`, `INativeWindow` | `src/vertexnova/xwin/platform/` |
+**Figure 2: Main components**
 
-A backend reports what the window system did (`notifyResize`, `notifyFocus`, `requestClose`,
-`dispatchKey`, ...) and keeps no copy of window state. `WindowController` drops duplicates, updates the getters and
-emits one event per real change.
+| Layer | Types | Responsibility |
+|-------|-------|----------------|
+| Public API | `WindowFactory`, `WindowManager`, `Window` | Pick a backend, open and find windows, query and change them |
+| Shared rules | `WindowRegistry`, `WindowController`, `EventEmitter` | Window list and focus, window state, one event per real change |
+| Backends | `INativePlatform`, `INativeWindow` | Calls to one window system; hold no copy of window state |
 
-## Using the library
+![Class diagram](diagrams/class_diagram.svg)
 
-### Lifetime
+**Figure 3: Classes**
 
-- `WindowFactory::createWindowManager()` returns a manager that is ready to use, or `nullptr` with
-  the reason in `WindowFactory::getLastError()`. There is no `initialize()` and no silent switch to
-  the Null backend or from Wayland to X11; choosing another API is up to the application.
-- When the user closes a window, one `eWindowClose` event is queued, `isOpen()` becomes false and the
-  window is hidden. The native handle stays valid so that the renderer can be shut down first;
-  `close()`, `removeWindow()` and `shutdown()` destroy it. Wayland cannot hide a window that a
-  renderer is presenting to, so there it stays visible until destroyed.
-- A `Window` that outlives its manager is closed and safe to call, but does nothing.
+![Backend classes](diagrams/backend_classes.svg)
 
-### Threads
+**Figure 4: One platform and window pair per backend**
 
-Call from the thread that created the manager (the main thread on Apple platforms); debug builds
-check this. `isOpen()`, the size and framebuffer getters, `getDpiScale()`, `getId()` and
-`getNativeHandle()` may also be read from a render thread.
+To add a backend, follow the [platform backend conventions](../../../skills/vne-xwin-platforms/SKILL.md).
 
-### Units
+## Event loop
 
-| Value | Unit |
-|-------|------|
-| Window size, mouse position | The same unit: logical points on macOS, iOS, Wayland and the web; pixels on Win32, X11 and Android |
-| Framebuffer size | Real pixels. Size swapchains and viewports from it, never from `width * scale` |
-| Window position | Top-left of the frame, y down |
-| Scroll | Wheel notches: positive y is wheel up, positive x is wheel left |
-
-### Minimal loop
-
-```cpp
-#include <vertexnova/xwin/window_factory.h>
-#include <vertexnova/events/events.h>
-
-int main() {
-    auto manager = vne::xwin::WindowFactory::createWindowManager();
-    if (!manager) {
-        return 1;  // WindowFactory::getLastError() says why
-    }
-    auto window = manager->openWindow("Hello xwin", 800, 600);
-    if (!window) {
-        return 1;
-    }
-
-    while (window->isOpen()) {
-        manager->processEvents();                               // OS -> event queue
-        vne::events::EventManager::instance().processEvents();  // event queue -> listeners
-        // render using window->getNativeHandle() and window->getFramebufferSize()
-        vne::events::Input::nextFrame();
-    }
-
-    // shut the renderer down here, while the native handle is still valid
-    manager->shutdown();
-    return 0;
-}
-```
-
-xwin only fills the event queue. The application dispatches it and advances `Input`; forgetting
-either is the usual cause of "events never fire" or stuck keys.
+The backend turns operating-system messages into `vne::events`. The application dispatches the queue and advances
+`Input` once per frame; the [Quick Start](../../../README.md#quick-start) shows the code.
 
 ![Event Loop](diagrams/event_loop.svg)
 
-With X11 headers in the same file, `using namespace vne::xwin;` makes `Window` ambiguous with
-Xlib's `::Window`. Write `vne::xwin::Window` there.
+**Figure 5: One frame of the event loop**
 
-### Multiple windows
+## Behavior
 
-Ask `manager->getCapabilities().multiple_windows` before offering them, and route events with
-`manager->findWindow(event.windowId())`.
+| Topic | Rule |
+|-------|------|
+| Backend choice | The platform's backend by default; on Linux, Wayland if it is built and `WAYLAND_DISPLAY` is set, otherwise X11. There is no fallback: creation returns `nullptr` and `WindowFactory::getLastError()` gives the reason |
+| Closing | When the user closes a window it is hidden, and its native handle stays valid so that the renderer can shut down first. `close()`, `removeWindow()` and `shutdown()` destroy it |
+| Threads | Call from the thread that created the manager; on Apple platforms, the main thread. `isOpen()`, `getId()`, `getNativeHandle()` and the size and DPI getters may also be read from a render thread |
+| Units | Window size and mouse position share one unit: points on macOS, iOS, Wayland and the web, pixels elsewhere. Framebuffer size is always in pixels; use it for swapchains and viewports |
+| Setters | Requests to the window system. The getters change when `processEvents()` receives the answer |
+| Several windows | Every event has a `windowId()`, and `findWindow()` resolves it |
+| Live resize | On macOS and Win32 the system runs its own loop during an edge drag. `WindowDescriptor::on_live_resize` lets the application draw meanwhile; it must not call `processEvents()` |
+| Frame rate | `TimeStep` is an optional frame limiter and delta-time clock |
 
-### Mobile hosts
+## Events and input
 
-- **Android:** open the window with `WindowDescriptor::platform_data` set to the `ANativeWindow*`,
-  then forward input, resize, focus, density and safe-area callbacks through
-  `vertexnova/xwin/android/android_bridge.h`. `Window::resize()` does nothing there; report the system's
-  size with `android_bridge::injectResize()`. Lifecycle goes through
-  `WindowManager::notifyApplicationLifecycle()`.
-- **iOS / visionOS:** pass the `UIWindowScene*` as `platform_data`. The library watches application
-  lifecycle itself.
+| Group | Events |
+|-------|--------|
+| Keyboard and text | `eKeyPressed`, `eKeyRepeat`, `eKeyReleased`, `eTextInput` (UTF-8) |
+| Mouse | `eMouseButtonPressed`, `eMouseButtonReleased`, `eMouseMoved`, `eMouseScrolled` |
+| Touch | `eTouchPress`, `eTouchMove`, `eTouchRelease` |
+| Window | `eWindowResize`, `eWindowMove`, `eWindowFocus`, `eWindowMinimize`, `eWindowRestore`, `eWindowDpiChanged`, `eWindowSafeAreaChanged`, `eWindowClose` |
+| Application | `eApplicationPause`, `eApplicationResume`, `eApplicationLowMemory`; these belong to no window |
+
+- Held keys and buttons are released when a window loses focus.
+- Opening a window sends no resize or move event, and `close()` called by the application sends no `eWindowClose`.
+- `WindowDescriptor::enable_events` and `enable_input` turn queued events and `Input` polling off for one window.
+- `WindowDescriptor::input_mapping` overrides the native key, button and modifier translation, except on the web and
+  Android.
+
+## Native handles
+
+`Window::getNativeHandle()` returns borrowed pointers that are valid until the native window is destroyed. Only the
+fields of `api` are set:
+
+| `api` | Fields |
+|-------|--------|
+| `eWin32Window` | `hwnd` |
+| `eCocoaWindow` | `ns_window`, `ns_view` |
+| `eX11Window` | `x11_display`, `x11_window_id`, `xcb_window_id`; `xcb_connection` when built with XCB |
+| `eWaylandWindow` | `wl_display`, `wl_surface` |
+| `eIosUikitWindow` | `ui_window`, `ui_view`, `ca_layer` (a `CAMetalLayer`) |
+| `eAndroidSurfaceWindow` | `a_native_window` |
+| `eWasmWindow` | `canvas_id`, a CSS selector such as `#canvas` |
+| `eNullWindow` | None |
 
 ## Platforms and capabilities
 
-`WindowManager::getCapabilities()` reports what the running backend can do. A call for a feature
-that is `no` does nothing.
+`WindowManager::getCapabilities()` reports what the running backend can do. A call for a feature that is `no` does
+nothing.
 
 | Capability | Win32 | Cocoa | X11 | Wayland | Web | UIKit | Android | Null |
 |------------|-------|-------|-----|---------|-----|-------|---------|------|
@@ -134,62 +109,49 @@ that is `no` does nothing.
 | position | yes | yes | yes | no | with shell | no | no | yes |
 | resize | yes | yes | yes | yes | yes | no | no | yes |
 | resizable | yes | yes | yes | yes | no | no | no | yes |
-| decorations, hide | yes | yes | yes | no | no | no | no | yes |
+| decorations | yes | yes | yes | no | no | no | no | yes |
+| hide | yes | yes | yes | no | no | no | no | yes |
 | minimize, maximize | yes | yes | yes | yes | no | no | no | yes |
 | fullscreen | yes | yes | yes | yes | yes | no | no | yes |
 | always_on_top | yes | yes | yes | no | no | no | no | yes |
 | transparency | yes | yes | with a compositor | yes | yes | no | no | yes |
 | cursor | yes | yes | yes | with a cursor theme | yes | no | no | yes |
 | icon | yes | no | yes | no | no | no | no | yes |
-| clipboard | yes | yes | yes | no | no | no | no | yes |
+| clipboard | yes | yes | yes | no | yes | no | no | yes |
 | text_input | yes | yes | yes | yes | no | no | no | no |
 
-Known gaps: Wayland has no key repeat, window decorations or clipboard; the web and UIKit backends
-deliver no text input (Android hosts inject it).
+### Platform notes
 
-`createWindowManager()` picks Web, Win32, Android, UIKit or Cocoa by platform. On Linux it picks
-Wayland when that backend is built and `WAYLAND_DISPLAY` is set, otherwise X11. Wayland is opt-in
-(`VNE_XWIN_ENABLE_WAYLAND`); CMake toggles live in `src/vertexnova/xwin/CMakeLists.txt`.
+| Platform | Notes |
+|----------|-------|
+| Linux | Wayland is opt-in (`VNE_XWIN_ENABLE_WAYLAND`). A Wayland renderer must limit its vsync wait, which blocks while the window is hidden |
+| Web | Built with `-pthread`, so the server must send the cross-origin isolation headers (COOP and COEP). Several windows need a page shell (`window.VneShell`). An application that moves its canvas to a worker calls `markCanvasControlTransferred()` first |
+| iOS, visionOS | One window. `platform_data` takes an optional `UIWindowScene*`. Mouse and trackpad need `UIApplicationSupportsIndirectInputEvents` in `Info.plist` |
+| Android | The host activity owns the event loop. `platform_data` takes the `ANativeWindow*`, and the host forwards its callbacks through `android/android_bridge.h` and `WindowManager::notifyApplicationLifecycle()` |
 
-### Renderer notes
+## Build configuration
 
-- While a window is being resized, presenting can stall because the driver reallocates its buffers.
-  On an NVIDIA GB10 (driver 580, GNOME on X11) frames averaged about 24 ms with spikes over 100 ms,
-  against 16.7 ms at rest, the same in a bare Xlib and EGL program. `example_10_gl_cube` logs it.
-- On X11 the window takes part in `_NET_WM_SYNC_REQUEST` (needs `libXext`): the compositor waits for
-  the frame of each new size during an edge drag. The library answers on the `processEvents()` after
-  the one that delivered the resize, so render once per pump.
-- A renderer that waits for vsync on Wayland blocks while its window is hidden or minimized, because
-  no frame callback arrives. Limit the wait, as `examples/common/gl/egl_context.cpp` does.
-- A transparent X11 window uses a 32-bit visual. With EGL, NVIDIA may offer no config with alpha for
-  that visual's id; a config of another visual with the same layout works (same file).
+`vne::xwin` links `vne::common`, `vne::logging` and `vne::events` publicly. The Null backend and those of the target
+platform are compiled in; on Linux, one whose development packages are missing is left out with a CMake message. All
+options are listed in [README.md](../../../README.md#cmake-options).
 
-## Migrating from 1.x
+## Migrating from 1.13 and earlier
 
 | Before | Now |
 |--------|-----|
 | `IWindow`, `IWindowManager` | `Window`, `WindowManager` |
-| `manager->initialize()` | Removed: the factory returns a ready manager |
-| `IWindow::create()`, `IWindow::initialize()` | `manager->openWindow()` |
-| `getWidth()`, `getHeight()` return `int` | `uint32_t` |
-| `swapBuffers()`, `setVSync()` | The renderer's job |
-| `GraphicsBackend`, `desc.graphics_backend`, `desc.vsync_enabled` | Removed |
-| `desc.state`, `desc.visibility` | `desc.mode`, `desc.visible` |
-| `desc.transparency` | `desc.transparent` |
-| `desc.platform_data_size` | Removed |
+| `manager->initialize()`, `IWindow::create()` and `initialize()` | The factory returns a ready manager; `manager->openWindow()` |
+| `swapBuffers()`, `setVSync()`, `GraphicsBackend` | Removed: the renderer's job |
+| `desc.state`, `desc.visibility`, `desc.transparency` | `desc.mode`, `desc.visible`, `desc.transparent` |
 | `supportsMultipleWindows()`, `isFeatureSupported()` | `getCapabilities()` |
+| `getBestWindowAPIForPlatform()`, `getSupportedWindowAPIs()`, `isWindowAPISupported()` | `getDefaultWindowAPI()`, `getAvailableWindowAPIs()` |
+| `setMonitor()`, `getMonitorCount()`, `getMonitorInfo()` | `setWindowMode(mode, monitor)`, `getMonitors()` |
 | `window->setClipboardText()` | `manager->setClipboardText()` |
-| `setMonitor()` | `setWindowMode(mode, monitor)` |
-| `getMonitorCount()`, `getMonitorInfo()` | `getMonitors()` |
 | `AndroidWindow::inject...()` | `android_bridge::inject...()` |
-| `WindowFactory::getBestWindowAPIForPlatform()` | `getDefaultWindowAPI()` |
-| `WindowFactory::isWindowAPISupported()`, `getSupportedWindowAPIs()` | `getAvailableWindowAPIs()` |
-| Manager clock and `sleep()`, `get/setProperties()` | Removed; `TimeStep` stays |
 
 ## Related documentation
 
-- [Examples guide](../../../examples/README.md) - build, run and check by hand
-- [Testing strategy](../../TESTING.md)
+- [Examples guide](../../../examples/README.md)
 - [Event System](../../../deps/internal/vneevents/docs/events/events.md)
 - [Input System](../../../deps/internal/vneevents/docs/input/input.md)
-- Public headers under `include/vertexnova/xwin/`
+- [Diagram sources](diagrams/README.md)

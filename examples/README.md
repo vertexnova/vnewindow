@@ -63,8 +63,8 @@ std::unique_ptr<vne::xwin::examples::IExample> createExample() {
 ## Building
 
 ```bash
-# macOS (Cocoa window)
-cmake -B build/shared -DVNE_XWIN_EXAMPLES=ON && cmake --build build/shared
+# Linux, macOS, Windows: a top-level build includes the examples
+cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug && cmake --build build/shared
 
 # iOS simulator (UIKit window via Xcode)
 scripts/build_ios.sh -t Debug -simulator -xcode
@@ -72,11 +72,14 @@ scripts/build_ios.sh -t Debug -simulator -xcode
 # visionOS simulator (UIKit window via Xcode)
 scripts/build_visionos.sh -t Debug -simulator --with-examples -xcode
 
-# Linux (X11 / Wayland)
-cmake -B build/shared -DVNE_XWIN_EXAMPLES=ON && cmake --build build/shared
+# Linux with the Wayland backend
+cmake -B build/shared -DVNE_XWIN_ENABLE_WAYLAND=ON && cmake --build build/shared
 
-# Dev mode (tests + examples)
-cmake -B build/shared -DVNE_XWIN_DEV=ON && cmake --build build/shared
+# Web (Emscripten), served on http://localhost:8080
+scripts/build_wasm.sh --serve
+
+# Without the tests
+cmake -B build/shared -DVNE_XWIN_DEV=OFF -DVNE_XWIN_TESTS=OFF -DVNE_XWIN_EXAMPLES=ON
 ```
 
 Executables land in `build/<lib_type>/bin/examples/`.
@@ -115,6 +118,11 @@ transparency, so `12` keeps a single window and `13` draws opaque. `15` is not b
 `10`, `11`, `14` and `15` log a `[perf]` line once a second: frame rate, average and worst frame
 time, and how it splits between drawing and presenting. visionOS has no OpenGL ES, so `10` to `15`
 are not built there.
+
+Notes for renderers, with the code that handles them:
+
+- `gl/egl/wayland_frame_pacer.h` limits the vsync wait on Wayland, so a hidden window does not stop the event loop.
+- `gl/egl/x11_egl_surface.cpp` finds an EGL config with alpha for a transparent X11 window.
 
 <!-- markdownlint-enable MD060 -->
 

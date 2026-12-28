@@ -1,34 +1,43 @@
-# VneCrossWindow Documentation
+# VneCrossWindow documentation
 
-Documentation for the VertexNova windowing library (`vne::xwin`).
+This directory holds the guide to `vne::xwin`, its diagrams and the Doxygen template. The public API is in
+`include/vertexnova/xwin/`, and its headers are documented in place.
 
-## Architecture
+## Guide
 
-- [Window System](vertexnova/xwin/xwin.md) — Design, components, platforms, and usage
-- [Architecture](vertexnova/xwin/architecture/README.md) — Layered stack (vnerhi colors) and class diagram
+| Resource | Description |
+|----------|-------------|
+| [vertexnova/xwin/xwin.md](vertexnova/xwin/xwin.md) | Design, lifetime, threads, units, events, capabilities, platform notes, build options and migration. Start here. |
 
-## Testing
+## Diagrams
 
-- [Testing strategy](TESTING.md) — Unit layers, CI, null/smoke vs desktop validation
+The draw.io sources and their exports are in [vertexnova/xwin/diagrams/](vertexnova/xwin/diagrams/README.md). Its README
+lists each file and the export commands.
 
-## Generating API Documentation
+## API reference (Doxygen)
 
-Generate API documentation with Doxygen:
+Install [Doxygen](https://www.doxygen.nl/) 1.8.13 or newer, and [Graphviz](https://graphviz.org/) for the graphs. Then run:
+
+```bash
+./scripts/generate-docs.sh --api-only
+```
+
+Or build the target yourself:
 
 ```bash
 cmake -B build/shared -DENABLE_DOXYGEN=ON
 cmake --build build/shared --target vnexwin_doc_doxygen
 ```
 
-Documentation will be available at `build/shared/docs/html/index.html`.
+**Known issue:** both ways currently fail with "No rule to make target". The root `CMakeLists.txt` turns `ENABLE_DOXYGEN`
+off when it adds vneevents and does not restore it, so the target is never created.
 
-Or from the project root:
+Both are meant to write `build/shared/docs/html/index.html`. The settings are in [doxyfile.in](doxyfile.in), which CMake fills in.
+Without options, the script also checks the Markdown links (if `markdown-link-check` is installed) and prints how many
+source files have Doxygen comments.
 
-```bash
-./scripts/generate-docs.sh
-```
+## See also
 
-## Requirements
-
-- Doxygen 1.8.13 or higher
-- Graphviz (for class diagrams)
+- [README.md](../README.md) - overview, installation, quick start and testing
+- [examples/README.md](../examples/README.md) - the example programs
+- [CONTRIBUTING.md](../CONTRIBUTING.md) and [CODING_GUIDELINES.md](../CODING_GUIDELINES.md)
