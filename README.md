@@ -103,7 +103,7 @@ A top-level build is a development build (`VNE_XWIN_DEV=ON`) and always includes
 library alone:
 
 ```bash
-cmake -B build/shared -DCMAKE_BUILD_TYPE=Release -DVNE_XWIN_DEV=OFF -DVNE_XWIN_TESTS=OFF
+cmake -B build/shared -DCMAKE_BUILD_TYPE=Release -DVNE_XWIN_DEV=OFF -DVNE_XWIN_TESTS=OFF -DVNE_XWIN_EXAMPLES=OFF
 ```
 
 ### Build scripts
@@ -158,6 +158,8 @@ A library that embeds vnewindow sets `VNE_XWIN_LIB_TYPE` to its own library type
 
 ### Open a window
 
+This blocking loop is for desktop platforms:
+
 ```cpp
 #include <vertexnova/events/events.h>
 #include <vertexnova/xwin/window_factory.h>
@@ -184,6 +186,45 @@ int main() {
     return 0;
 }
 ```
+
+On the web a blocking loop stops the browser from delivering input and showing frames. Let the browser call one frame at
+a time instead:
+
+```cpp
+#include <vertexnova/events/events.h>
+#include <vertexnova/xwin/window_factory.h>
+
+#include <emscripten/emscripten.h>
+
+#include <memory>
+
+std::shared_ptr<vne::xwin::WindowManager> s_manager;
+std::shared_ptr<vne::xwin::Window> s_window;
+
+void frame() {
+    s_manager->processEvents();
+    vne::events::EventManager::instance().processEvents();
+    if (!s_window->isOpen()) {
+        emscripten_cancel_main_loop();
+        s_manager->shutdown();
+        return;
+    }
+    // update and render here
+    vne::events::Input::nextFrame();
+}
+
+int main() {
+    s_manager = vne::xwin::WindowFactory::createWindowManager();
+    s_window = s_manager ? s_manager->openWindow("Hello xwin", 1280, 720) : nullptr;
+    if (!s_window) {
+        return 1;
+    }
+    emscripten_set_main_loop(frame, 0, 1);  // 0: once per animation frame; 1: main() does not return
+    return 0;
+}
+```
+
+The [web entry point of the examples](examples/common/platform/wasm/main.cpp) works the same way.
 
 ### Receive events
 
@@ -248,7 +289,7 @@ Building, keys and a manual test checklist are in [examples/README.md](examples/
 ## Testing
 
 ```bash
-cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug
+cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug -DVNE_XWIN_TESTS=ON
 cmake --build build/shared
 ctest -C Debug --test-dir build/shared --output-on-failure
 ctest -C Debug --test-dir build/shared -LE display    # only tests that need no display

@@ -80,6 +80,7 @@ scripts/build_wasm.sh --serve
 
 # Without the tests
 cmake -B build/shared -DVNE_XWIN_DEV=OFF -DVNE_XWIN_TESTS=OFF -DVNE_XWIN_EXAMPLES=ON
+cmake --build build/shared
 ```
 
 Executables land in `build/<lib_type>/bin/examples/`.
@@ -121,8 +122,8 @@ are not built there.
 
 Notes for renderers, with the code that handles them:
 
-- `gl/egl/wayland_frame_pacer.h` limits the vsync wait on Wayland, so a hidden window does not stop the event loop.
-- `gl/egl/x11_egl_surface.cpp` finds an EGL config with alpha for a transparent X11 window.
+- `common/gl/egl/wayland_frame_pacer.h` limits the vsync wait on Wayland, so a hidden window does not stop the event loop.
+- `common/gl/egl/x11_egl_surface.cpp` finds an EGL config with alpha for a transparent X11 window.
 
 <!-- markdownlint-enable MD060 -->
 

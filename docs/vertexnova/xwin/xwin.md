@@ -56,8 +56,8 @@ The backend turns operating-system messages into `vne::events`. The application 
 
 | Topic | Rule |
 |-------|------|
-| Backend choice | The platform's backend by default; on Linux, Wayland if it is built and `WAYLAND_DISPLAY` is set, otherwise X11. There is no fallback: creation returns `nullptr` and `WindowFactory::getLastError()` gives the reason |
-| Closing | When the user closes a window it is hidden, and its native handle stays valid so that the renderer can shut down first. `close()`, `removeWindow()` and `shutdown()` destroy it |
+| Backend choice | The platform's backend by default. On Linux, a build with only X11 or only Wayland uses that one; a build with both uses Wayland if `WAYLAND_DISPLAY` is set, otherwise X11. There is no fallback: creation returns `nullptr` and `WindowFactory::getLastError()` gives the reason |
+| Closing | When the user closes a window, `isOpen()` becomes false and the window is hidden if the backend has the `hide` capability; otherwise it stays on screen. The native handle stays valid so that the renderer can shut down first. `close()`, `removeWindow()` and `shutdown()` destroy the native window |
 | Threads | Call from the thread that created the manager; on Apple platforms, the main thread. `isOpen()`, `getId()`, `getNativeHandle()` and the size and DPI getters may also be read from a render thread |
 | Units | Window size and mouse position share one unit: points on macOS, iOS, Wayland and the web, pixels elsewhere. Framebuffer size is always in pixels; use it for swapchains and viewports |
 | Setters | Requests to the window system. The getters change when `processEvents()` receives the answer |
