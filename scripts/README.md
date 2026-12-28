@@ -1,77 +1,99 @@
-# VneTemplate Scripts
+# VneCrossWindow scripts
 
-Build scripts for macOS, iOS, Linux, and Windows.
+Build scripts for each platform, and the format and documentation tools. Run them from the project root.
 
-## Build Scripts
+## Build scripts
+
+These options are the same in every shell build script:
+
+| Option | Meaning |
+|--------|---------|
+| `-t <type>` | `Debug` (default), `Release`, `RelWithDebInfo`, `MinSizeRel` |
+| `-a <action>` | `configure`, `build`, `configure_and_build` (default); `test` except for the web |
+| `-l <type>` | `shared` or `static`; the default is `shared`, on the web `static` |
+| `-j <jobs>` | Parallel jobs (default 10) |
+| `-clean` | Delete the build directory first |
+| `-h` | Help |
+
+The build directory is `build/<lib_type>/<build_type>/build-<platform>-<compiler>-<version>`, on the web
+`build/wasm/<lib_type>/<build_type>`. The Linux, macOS and Windows scripts build the tests and the examples; the others
+build the examples, and tests only on request.
 
 ### Linux (`build_linux.sh`)
 
 ```bash
 ./scripts/build_linux.sh -t Debug -a configure_and_build
-./scripts/build_linux.sh -c clang -j 20 -t Release
-./scripts/build_linux.sh -interactive
-./scripts/build_linux.sh -clean -t Debug
+./scripts/build_linux.sh -c clang -l static -a test
 ```
 
-**Options:** `-t` build type, `-c` compiler (gcc|clang), `-a` action (configure|build|configure_and_build|test), `-j` jobs, `-clean`, `-interactive`, `-h`
+Also: `-c gcc|clang` selects the compiler, `-interactive` asks for each option.
 
 ### macOS (`build_macos.sh`)
 
 ```bash
-./scripts/build_macos.sh -t Debug -a configure_and_build
+./scripts/build_macos.sh -t Debug -a test
 ./scripts/build_macos.sh -xcode -t Release
-./scripts/build_macos.sh -xcode-only -t Release
-./scripts/build_macos.sh -interactive
 ```
 
-**Options:** `-t` build type, `-a` action, `-xcode` (also generate Xcode project), `-xcode-only`, `-j` jobs, `-clean`, `-interactive`, `-h`
+Also: `-xcode` generates an Xcode project as well, `-xcode-only` generates only that, `-interactive`, and the actions
+`xcode` and `xcode_build`.
 
-### iOS (`build_ios.sh`)
+### iOS (`build_ios.sh`) and visionOS (`build_visionos.sh`)
 
 ```bash
-./scripts/build_ios.sh -t Debug -a configure_and_build -simulator
-./scripts/build_ios.sh -t Release -l static -device -j 8
-./scripts/build_ios.sh -xcode-only -t Debug
-./scripts/build_ios.sh -deployment-target 16.0 -simulator
-./scripts/build_ios.sh -xcode-only --with-tests -simulator
-./scripts/build_ios.sh -xcode-only --no-examples -simulator
+./scripts/build_ios.sh -t Debug -simulator
+./scripts/build_ios.sh -t Release -l static -device
+./scripts/build_visionos.sh -t Debug -simulator -xcode
 ```
 
-**Options:** `-t` build type, `-a` action, `-l` lib type (`static|shared`), `-simulator|-device`, `-deployment-target`, `--with-tests`, `--with-examples` (default), `--no-examples`, `-xcode`, `-xcode-only`, `-j` jobs, `-clean`, `-h`
+| Option | Meaning |
+|--------|---------|
+| `-simulator`, `-device` | Target; the simulator is the default |
+| `-deployment-target <version>` | Default 15.0 on iOS, 1.0 on visionOS |
+| `--with-examples`, `--no-examples` | The examples are built by default |
+| `--with-tests` | Also build the tests |
+| `-xcode`, `-xcode-only` | As on macOS |
 
-### visionOS (`build_visionos.sh`)
+### Web (`build_wasm.sh`)
+
+Activate Emscripten first (`source <emsdk>/emsdk_env.sh`).
 
 ```bash
-# visionOS simulator (Apple Silicon arm64 simulator binary)
-./scripts/build_visionos.sh -t Debug -simulator --with-examples -xcode
-
-# Optional: specify deployment target
-./scripts/build_visionos.sh -t Debug -simulator -deployment-target 1.0 --with-examples
-
-# Then run:
-#   ./scripts/run_visionos_simulator.sh <path-to-.app>
+./scripts/build_wasm.sh                 # library and examples
+./scripts/build_wasm.sh --serve         # build, then serve on http://localhost:8080
+./scripts/build_wasm.sh --no-examples
 ```
 
-**Options:** `-t` build type, `-a` action, `-l` lib type (`static|shared`), `-simulator|-device`, `-deployment-target`, `--with-tests`, `--with-examples` (default), `--no-examples`, `-xcode`, `-xcode-only`, `-j` jobs, `-clean`, `-h`
+`--serve` (or `-a serve`) sends the cross-origin isolation headers that the threaded build needs. This script does not
+build the tests; see [Testing](../README.md#testing).
 
 ### Windows
 
-**Bash** (Git Bash / WSL): `build_windows.sh`
+| Script | Run from | Options |
+|--------|----------|---------|
+| `build_windows.ps1` | PowerShell | `-BuildType`, `-LibType`, `-Action`, `-Jobs`, `-Clean` |
+| `build_windows.sh` | Git Bash | The common options, and `-interactive` |
+| `build_windows.py` | Visual Studio Developer Command Prompt | `-t`, `-a`, `-j`, `--clean`, `--interactive`; shared library only |
 
-```bash
-./scripts/build_windows.sh -t Debug -a configure_and_build
-./scripts/build_windows.sh -j 8 -t Release
-```
-
-**Python** (recommended on Windows): `build_windows.py`
-
-Run from a **Visual Studio Developer Command Prompt**:
-
-```bash
+```powershell
+.\scripts\build_windows.ps1 -BuildType Release -LibType static -Action test
 python scripts/build_windows.py -t Debug -a configure_and_build
-python scripts/build_windows.py --build-type Release --jobs 8
-python scripts/build_windows.py --interactive
-python scripts/build_windows.py --build-type Release --clean
 ```
 
-**Options:** `-t` / `--build-type`, `-a` / `--action`, `-j` / `--jobs`, `--clean`, `--interactive`, `-h`
+## Format
+
+```bash
+./scripts/format.sh           # format src, include, examples and tests
+./scripts/format.sh -check    # only check, as CI does
+```
+
+`format.sh` calls `clang_formatter.py`, which can also format one folder or file (`--help`). Use clang-format 17 to match CI.
+
+## Documentation (`generate-docs.sh`)
+
+```bash
+./scripts/generate-docs.sh --api-only    # Doxygen
+./scripts/generate-docs.sh --validate    # links and documentation coverage
+```
+
+See [docs/README.md](../docs/README.md).
