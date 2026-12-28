@@ -472,7 +472,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/shared/Release
-          key: build-linux-clang-Release-shared-${{ hashFiles('CMakeLists.txt') }}-${{ hashFiles('**/CMakeLists.txt') }}-${{ hashFiles('.gitmodules') }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: build-linux-clang-Release-shared-${{ hashFiles('CMakeLists.txt') }}-${{ hashFiles('**/CMakeLists.txt') }}-${{ hashFiles('cmake/*.cmake') }}-${{ hashFiles('.gitmodules') }}-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: |
             build-linux-clang-Release-shared-
             build-linux-clang-Release-

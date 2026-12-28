@@ -8,7 +8,7 @@ if(NOT TARGET vnexwin)
 endif()
 
 # Load the vne_add_example() helper
-include(${PROJECT_SOURCE_DIR}/cmake/VneAddExample.cmake)
+include(VneAddExample)
 
 #------------------------------------------------------------------------------
 # vne_example_gl - OpenGL on a vne::xwin window.
@@ -53,40 +53,32 @@ if(VNE_TARGET_PLATFORM STREQUAL "Web")
     target_compile_definitions(vne_example_gl PRIVATE VNE_EXAMPLE_GL_WEBGL)
     # The context code is a static library, so every executable that links it needs WebGL2.
     target_link_options(vne_example_gl INTERFACE "SHELL:-sMAX_WEBGL_VERSION=2" "SHELL:-sMIN_WEBGL_VERSION=2")
-elseif(VNE_TARGET_PLATFORM STREQUAL "macOS")
-    _vne_example_use_glad(GL)
-    if(TARGET glad::glad)
-        enable_language(OBJCXX)
-        add_library(vne_example_gl STATIC
-            ${_VNE_EXAMPLE_GL_SHARED_SOURCES}
-            common/gl/apple/main_thread.mm
-            common/gl/cocoa/cocoa_gl_context.mm
-        )
-        set_source_files_properties(common/gl/apple/main_thread.mm PROPERTIES
-            COMPILE_OPTIONS "-fobjc-arc")
-        set_source_files_properties(common/gl/cocoa/cocoa_gl_context.mm PROPERTIES
-            COMPILE_OPTIONS "-fobjc-arc;-Wno-deprecated-declarations")
-        target_compile_definitions(vne_example_gl PRIVATE VNE_EXAMPLE_GL_COCOA GL_SILENCE_DEPRECATION)
-        target_link_libraries(vne_example_gl PRIVATE glad::glad
-            "-framework OpenGL" "-framework Cocoa" "-framework CoreFoundation")
+elseif(VNE_TARGET_PLATFORM MATCHES "^(macOS|iOS)$")
+    if(VNE_TARGET_PLATFORM STREQUAL "macOS")
+        set(_gl_api GL)
+        set(_gl_context common/gl/cocoa/cocoa_gl_context.mm)
+        set(_gl_definitions VNE_EXAMPLE_GL_COCOA)
+        set(_gl_frameworks "-framework OpenGL" "-framework Cocoa")
+    else()
+        set(_gl_api GLES3)
+        set(_gl_context common/gl/uikit/eagl_context.mm)
+        set(_gl_definitions VNE_EXAMPLE_GL_EAGL GLES_SILENCE_DEPRECATION)
+        set(_gl_frameworks "-framework OpenGLES" "-framework UIKit" "-framework QuartzCore")
     endif()
-elseif(VNE_TARGET_PLATFORM STREQUAL "iOS")
-    _vne_example_use_glad(GLES3)
+    _vne_example_use_glad(${_gl_api})
     if(TARGET glad::glad)
         enable_language(OBJCXX)
         add_library(vne_example_gl STATIC
             ${_VNE_EXAMPLE_GL_SHARED_SOURCES}
             common/gl/apple/main_thread.mm
-            common/gl/uikit/eagl_context.mm
+            ${_gl_context}
         )
         set_source_files_properties(common/gl/apple/main_thread.mm PROPERTIES
             COMPILE_OPTIONS "-fobjc-arc")
-        set_source_files_properties(common/gl/uikit/eagl_context.mm PROPERTIES
+        set_source_files_properties(${_gl_context} PROPERTIES
             COMPILE_OPTIONS "-fobjc-arc;-Wno-deprecated-declarations")
-        target_compile_definitions(vne_example_gl PRIVATE
-            VNE_EXAMPLE_GL_EAGL GLES_SILENCE_DEPRECATION GL_SILENCE_DEPRECATION)
-        target_link_libraries(vne_example_gl PRIVATE glad::glad
-            "-framework OpenGLES" "-framework UIKit" "-framework QuartzCore" "-framework CoreFoundation")
+        target_compile_definitions(vne_example_gl PRIVATE ${_gl_definitions} GL_SILENCE_DEPRECATION)
+        target_link_libraries(vne_example_gl PRIVATE glad::glad ${_gl_frameworks} "-framework CoreFoundation")
     endif()
 elseif(VNE_TARGET_PLATFORM STREQUAL "Linux")
     find_package(OpenGL QUIET COMPONENTS EGL)
@@ -163,11 +155,8 @@ target_include_directories(vne_example_common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-if(MSVC AND TARGET vnexwin)
-    get_target_property(_vx_rt_type vnexwin TYPE)
-    if(_vx_rt_type STREQUAL "SHARED_LIBRARY")
-        target_compile_options(vne_example_common PRIVATE /wd4251 /wd4275)
-    endif()
+if(MSVC AND VNE_XWIN_LIB_TYPE STREQUAL "shared")
+    target_compile_options(vne_example_common PRIVATE /wd4251 /wd4275)
 endif()
 
 #------------------------------------------------------------------------------
