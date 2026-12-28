@@ -11,7 +11,7 @@ Thank you for your interest in contributing. This document explains how to build
   ```
 - **Configure and build:**
   ```bash
-  cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug -DVNE_XWIN_TESTS=ON
+  cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug -DVNE_XWIN_TESTS=ON -DVNE_XWIN_EXAMPLES=ON
   cmake --build build/shared
   ```
 - **Tests and examples:** built by default in a top-level build. To choose them separately, set `-DVNE_XWIN_DEV=OFF` with `-DVNE_XWIN_TESTS` and `-DVNE_XWIN_EXAMPLES`.
