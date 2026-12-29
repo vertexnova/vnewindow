@@ -287,7 +287,6 @@ TEST_F(WindowRegistryTest, RenderThreadNeverSeesHalfOfASizeChange) {
     // Width and height always change together, so a reader that sees them differ saw half a change.
     std::thread reader([&] {
         is_reader_ready.store(true);
-        is_reader_ready.notify_one();
         for (uint32_t i = 0; i < kIterations; ++i) {
             const WindowSize size = window->getSize();
             const WindowSize framebuffer = window->getFramebufferSize();
@@ -297,7 +296,10 @@ TEST_F(WindowRegistryTest, RenderThreadNeverSeesHalfOfASizeChange) {
             (void)window->getNativeHandle();
         }
     });
-    is_reader_ready.wait(false);
+    // atomic::wait needs macOS 11; the project builds for 10.15.
+    while (!is_reader_ready.load()) {
+        std::this_thread::yield();
+    }
     for (uint32_t side = 1U; side <= kIterations; ++side) {
         WindowController::from(*window).notifyResize({side, side}, {side * 2U, side * 2U});
     }

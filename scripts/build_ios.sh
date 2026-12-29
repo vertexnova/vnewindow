@@ -243,6 +243,10 @@ else
         "-DCMAKE_OSX_SYSROOT=iphonesimulator"
         "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
     )
+    if [ "$WITH_TESTS" = true ]; then
+        # The test bundles run in a simulator picked by tests/uikit/run_in_simulator.py.
+        CMAKE_ARGS+=("-DVNE_XWIN_TEST_SIMULATOR=auto")
+    fi
 fi
 
 run_cmake_configure() {
@@ -335,6 +339,9 @@ case $ACTION in
         fi
         run_cmake_configure "$BUILD_DIR"
         run_xcode_build "$BUILD_DIR"
+        if [ "$WITH_TESTS" = true ] && [ "$TARGET" = "simulator" ]; then
+            ctest -C "$BUILD_TYPE" --output-on-failure  # run_xcode_build left us in the build directory
+        fi
         ;;
     *)
         echo "ERROR: Unknown action: $ACTION"

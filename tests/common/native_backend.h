@@ -38,6 +38,10 @@ inline std::string backendName(WindowAPI api) {
             return "wayland";
         case WindowAPI::eWasmWindow:
             return "wasm";
+        case WindowAPI::eIosUikitWindow:
+            return "uikit";
+        case WindowAPI::eAndroidSurfaceWindow:
+            return "android";
         default:
             return "other";
     }

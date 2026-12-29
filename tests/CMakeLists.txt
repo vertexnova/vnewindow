@@ -14,14 +14,20 @@ endif()
 
 include(VneXwinTestHelpers)
 
+# The Cocoa tests are Objective-C++. The language is enabled for the library in its own directory only.
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+
 #==============================================================================
 # Test executables
 #==============================================================================
 # A test file is named after the source file it covers, and its suite after the class.
 #
-#   vnexwin_tests           public API and exported classes, linked against vnexwin. No display.
+#   vnexwin_tests           public API and exported classes, linked against vnexwin. No display. Includes the
+#                           Android bridge, which is built on every platform.
 #   vnexwin_internal_tests  classes the shared library does not export. No display.
-#   vnexwin_<backend>_tests one per native backend of this build (x11, wayland, win32, cocoa, wasm).
+#   vnexwin_<backend>_tests one per native backend of this build (x11, wayland, win32, cocoa, uikit, wasm).
 #                           CTest label "display-<backend>": ctest -L x11 runs one, ctest -LE display none.
 
 get_target_property(_vnexwin_defs vnexwin COMPILE_DEFINITIONS)
@@ -35,6 +41,7 @@ endif()
 # vnexwin_tests
 #------------------------------------------------------------------------------
 add_executable(vnexwin_tests
+    android_bridge_test.cpp
     event_emitter_test.cpp
     input_mapping_test.cpp
     null_platform_test.cpp
@@ -86,16 +93,22 @@ vne_xwin_add_tests(vnexwin_internal_tests)
 # vnexwin_<backend>_tests
 #------------------------------------------------------------------------------
 # The shared contract in window_test.cpp, plus the tests of that backend alone.
+# CUSTOM_MAIN: the sources include their own main() (the iOS test host).
 function(vne_xwin_add_backend_tests backend api)
+    cmake_parse_arguments(ARG "CUSTOM_MAIN" "" "" ${ARGN})
     if(NOT "VNE_XWIN_HAS_${backend}=1" IN_LIST _vnexwin_defs)
         return()
     endif()
     string(TOLOWER ${backend} _name)
     set(_target vnexwin_${_name}_tests)
-    add_executable(${_target} window_test.cpp ${ARGN})
+    add_executable(${_target} window_test.cpp ${ARG_UNPARSED_ARGUMENTS})
     target_compile_definitions(${_target} PRIVATE VNE_TEST_BACKEND=${api})
     target_link_libraries(${_target} PRIVATE vne::xwin vne::events)
-    vne_xwin_add_tests(${_target} BACKEND ${_name})
+    if(ARG_CUSTOM_MAIN)
+        vne_xwin_add_tests(${_target} BACKEND ${_name} CUSTOM_MAIN)
+    else()
+        vne_xwin_add_tests(${_target} BACKEND ${_name})
+    endif()
 endfunction()
 
 vne_xwin_add_backend_tests(X11 eX11Window x11_platform_test.cpp x11_window_test.cpp)
@@ -112,5 +125,18 @@ if(TARGET vnexwin_wayland_tests)
 endif()
 
 vne_xwin_add_backend_tests(WIN32 eWin32Window win32_window_test.cpp)
-vne_xwin_add_backend_tests(COCOA eCocoaWindow)
+vne_xwin_add_backend_tests(COCOA eCocoaWindow cocoa_platform_test.mm cocoa_window_test.mm)
+if(TARGET vnexwin_cocoa_tests)
+    set_source_files_properties(cocoa_platform_test.mm cocoa_window_test.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(vnexwin_cocoa_tests PRIVATE "-framework AppKit" "-framework CoreGraphics")
+endif()
+
+vne_xwin_add_backend_tests(UIKIT eIosUikitWindow uikit_platform_test.mm uikit_window_test.mm uikit/uikit_test_main.mm
+    CUSTOM_MAIN)
+if(TARGET vnexwin_uikit_tests)
+    set_source_files_properties(uikit_platform_test.mm uikit_window_test.mm uikit/uikit_test_main.mm
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(vnexwin_uikit_tests PRIVATE "-framework UIKit" "-framework QuartzCore")
+endif()
+
 vne_xwin_add_backend_tests(WASM eWasmWindow wasm_window_test.cpp)

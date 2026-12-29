@@ -381,6 +381,50 @@ jobs:
           export VERBOSE=1
           cmake --build build/static/Release --config Release --parallel --verbose
 
+  # The unit tests of the UIKit backend need a running app with a window scene, so they run in the iOS Simulator.
+  # tests/uikit/run_in_simulator.py boots a simulator, installs the test bundle and reads its result.
+  test-ios-simulator:
+    name: "Build+Test / iOS Simulator"
+    needs: [detect-release, pre-checks-gate]
+    if: needs.pre-checks-gate.result == 'success' && needs.detect-release.outputs.is_release != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Use HTTPS for GitHub (CI runners have no SSH key)
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
+
+      - name: Select Xcode 26 (iOS)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.0'
+
+      - name: Configure CMake (iOS Simulator)
+        run: |
+          cmake -B build/static/Debug -S . \
+            -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphonesimulator \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DVNE_XWIN_CI=ON \
+            -DVNE_XWIN_LIB_TYPE=static \
+            -DVNE_XWIN_TESTS=ON \
+            -DVNE_XWIN_TEST_SIMULATOR=auto \
+            -DENABLE_IPO=OFF
+
+      - name: Build
+        run: cmake --build build/static/Debug --config Debug --parallel -- CODE_SIGNING_ALLOWED=NO
+
+      - name: Test
+        run: ctest --test-dir build/static/Debug -C Debug --output-on-failure
+
   build-android:
     name: "Build / Android (arm64-v8a)"
     needs: [detect-release, pre-checks-gate]
@@ -549,6 +593,7 @@ jobs:
       - build-windows
       - build-web
       - build-ios
+      - test-ios-simulator
       - build-android
       - clang-tidy
 
@@ -567,6 +612,7 @@ jobs:
             "build-windows=${{ needs.build-windows.result }}"
             "build-web=${{ needs.build-web.result }}"
             "build-ios=${{ needs.build-ios.result }}"
+            "test-ios-simulator=${{ needs.test-ios-simulator.result }}"
             "build-android=${{ needs.build-android.result }}"
             "clang-tidy=${{ needs.clang-tidy.result }}"
           )
@@ -602,5 +648,6 @@ jobs:
           echo "| build-windows     | ${{ needs.build-windows.result }}     |" >> "$GITHUB_STEP_SUMMARY"
           echo "| build-web         | ${{ needs.build-web.result }}         |" >> "$GITHUB_STEP_SUMMARY"
           echo "| build-ios         | ${{ needs.build-ios.result }}         |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| test-ios-simulator | ${{ needs.test-ios-simulator.result }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "| build-android     | ${{ needs.build-android.result }}     |" >> "$GITHUB_STEP_SUMMARY"
           echo "| clang-tidy        | ${{ needs.clang-tidy.result }}        |" >> "$GITHUB_STEP_SUMMARY"

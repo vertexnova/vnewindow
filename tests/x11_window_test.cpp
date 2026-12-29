@@ -74,6 +74,30 @@ class X11NativeWindowTest : public NativeBackendTest {
         }
         return 0U;
     }
+    static XEvent focus(int type, int mode, int detail) {
+        XEvent event{};
+        event.xfocus.type = type;
+        event.xfocus.mode = mode;
+        event.xfocus.detail = detail;
+        return event;
+    }
+    /** True when the X server still has @p id as a top-level window. */
+    [[nodiscard]] bool serverHas(::Window id) const {
+        ::Window root = 0;
+        ::Window parent = 0;
+        ::Window* children = nullptr;
+        unsigned int count = 0;
+        bool found = false;
+        if (XQueryTree(display_, XDefaultRootWindow(display_), &root, &parent, &children, &count) != 0) {
+            for (unsigned int i = 0; i < count; ++i) {
+                found = found || children[i] == id;
+            }
+            if (children != nullptr) {
+                XFree(children);
+            }
+        }
+        return found;
+    }
     static XEvent button(int type, unsigned int number) {
         XEvent event{};
         event.xbutton.type = type;
@@ -143,6 +167,57 @@ TEST_F(X11NativeWindowTest, ButtonsCarryPositionAndWheelButtonsScroll) {
     EXPECT_DOUBLE_EQ(events[0].x, 11.0);
     EXPECT_DOUBLE_EQ(events[0].y, 22.0);
     EXPECT_DOUBLE_EQ(events[2].y_offset, 1.0) << "wheel up is positive";
+}
+
+TEST_F(X11NativeWindowTest, FocusChangesFromGrabsAreIgnored) {
+    send(*window_, focus(FocusIn, NotifyGrab, NotifyNonlinear));
+    send(*window_, focus(FocusIn, NotifyNormal, NotifyPointer));
+    process();
+
+    EXPECT_FALSE(window_->isFocused());
+    EXPECT_TRUE(recorder_.events().empty());
+
+    send(*window_, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+
+    EXPECT_TRUE(window_->isFocused());
+    EXPECT_EQ(recorder_.types(), std::vector{EventType::eWindowFocus});
+}
+
+TEST_F(X11NativeWindowTest, FocusLossReleasesHeldKeys) {
+    XEvent key{};
+    key.xkey.type = KeyPress;
+    key.xkey.keycode = keycodeOfPlainA();
+    if (key.xkey.keycode == 0U) {
+        GTEST_SKIP() << "no key of the keyboard layout types a plain a";
+    }
+    send(*window_, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    send(*window_, key);
+    send(*window_, focus(FocusOut, NotifyNormal, NotifyNonlinear));
+    process();
+
+    std::vector<EventType> without_text;
+    for (const RecordedEvent& event : recorder_.events()) {
+        if (event.type != EventType::eTextInput) {
+            without_text.push_back(event.type);
+        }
+    }
+    // The release goes out before the focus loss, so that it reaches the window that had the key.
+    EXPECT_EQ(without_text,
+              (std::vector{EventType::eWindowFocus,
+                           EventType::eKeyPressed,
+                           EventType::eKeyReleased,
+                           EventType::eWindowFocus}));
+}
+
+TEST_F(X11NativeWindowTest, RemovedWindowIsGoneFromTheServer) {
+    const ::Window id = window_->getNativeHandle().x11_window_id;
+    ASSERT_TRUE(serverHas(id));
+
+    manager_->removeWindow(window_);
+    manager_->processEvents();
+
+    EXPECT_FALSE(serverHas(id));
 }
 
 }  // namespace
