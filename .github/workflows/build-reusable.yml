@@ -121,8 +121,10 @@ jobs:
           echo "CACHE_LIB_TYPE=$EFFECTIVE_LIB_TYPE" >> "$GITHUB_ENV"
           echo "BUILD_DIR=build/$EFFECTIVE_LIB_TYPE/$BUILD_TYPE" >> "$GITHUB_ENV"
 
+      # Not on Windows: a restored tree there linked an object file older than the header it was built from, and the
+      # program crashed because the two disagreed about the size of a class.
       - name: Cache CMake build
-        if: ${{ !inputs.enable_coverage }}
+        if: ${{ !inputs.enable_coverage && runner.os != 'Windows' }}
         uses: actions/cache@v4
         with:
           path: ${{ env.BUILD_DIR }}
@@ -148,12 +150,6 @@ jobs:
         if: inputs.enable_coverage
         shell: bash
         run: rm -rf ${{ env.BUILD_DIR }}
-
-      # The generator is cached with the build tree; a runner image with a newer Visual Studio rejects it.
-      - name: Remove stale CMakeCache (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: rm -f "$BUILD_DIR/CMakeCache.txt"
 
       - name: Configure CMake
         shell: bash
@@ -349,6 +345,8 @@ jobs:
           token: ${{ secrets.codecov_token }}
           slug: vertexnova/vnewindow
           files: ./coverage.info
+          # Otherwise it also uploads the raw gcov data, tests included.
+          disable_search: true
           fail_ci_if_error: false
           verbose: true
           flags: ${{ inputs.platform }}

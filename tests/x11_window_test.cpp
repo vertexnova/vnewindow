@@ -81,6 +81,25 @@ class X11NativeWindowTest : public NativeBackendTest {
         event.xfocus.detail = detail;
         return event;
     }
+    /** True when no client holds the pointer. Asks over a connection of its own, as another program would. */
+    [[nodiscard]] static bool otherClientCanGrabPointer() {
+        Display* other = XOpenDisplay(nullptr);
+        if (other == nullptr) {
+            ADD_FAILURE() << "no second connection to the X server";
+            return false;
+        }
+        const int result = XGrabPointer(other,
+                                        XDefaultRootWindow(other),
+                                        False,
+                                        0,
+                                        GrabModeAsync,
+                                        GrabModeAsync,
+                                        None,
+                                        None,
+                                        CurrentTime);
+        XCloseDisplay(other);  // also ends the grab
+        return result == GrabSuccess;
+    }
     /** True when the X server still has @p id as a top-level window. */
     [[nodiscard]] bool serverHas(::Window id) const {
         ::Window root = 0;
@@ -246,6 +265,27 @@ TEST_F(X11NativeWindowTest, DisabledPointerCountsMovementPastTheEdges) {
     ASSERT_FALSE(recorder_.events().empty());
     EXPECT_DOUBLE_EQ(recorder_.events()[0].x, 7.0);
     EXPECT_DOUBLE_EQ(recorder_.events()[0].y, 8.0);
+}
+
+TEST_F(X11NativeWindowTest, DisabledPointerIsGrabbedUntilTheCursorIsNormal) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    // Only a window on the screen can hold the pointer.
+    WindowDescriptor descriptor = hiddenWindow();
+    descriptor.visible = true;
+    const auto window = manager_->openWindow(descriptor);
+    ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
+    process();
+
+    window->setCursor(WindowCursor::eDisabled);
+    send(*window, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    EXPECT_FALSE(otherClientCanGrabPointer());
+
+    window->setCursor(WindowCursor::eNormal);
+    process();
+    EXPECT_TRUE(otherClientCanGrabPointer());
 }
 
 TEST_F(X11NativeWindowTest, RemovedWindowIsGoneFromTheServer) {
