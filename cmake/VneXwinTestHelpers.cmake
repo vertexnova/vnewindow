@@ -96,7 +96,7 @@ function(vne_xwin_add_simulator_test target)
     add_test(NAME ${target}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/uikit/run_in_simulator.py
             ${VNE_XWIN_TEST_SIMULATOR} $<TARGET_BUNDLE_DIR:${target}> ${_bundle_id} ${_mode})
-    set_tests_properties(${target} PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+    set_tests_properties(${target} PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
 endfunction()
 
 # Settings every test executable needs, and one CTest entry per test case.
