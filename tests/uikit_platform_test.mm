@@ -28,13 +28,9 @@ namespace {
 using vne::events::EventType;
 using Types = std::vector<EventType>;
 
-void spinRunLoop() {
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0, true);
-}
-
+/** The observers are on the main queue; a post from the main thread is delivered before it returns. */
 void post(NSNotificationName name) {
     [NSNotificationCenter.defaultCenter postNotificationName:name object:nil];
-    spinRunLoop();
 }
 
 class UIKitPlatformTest : public NativeBackendTest {

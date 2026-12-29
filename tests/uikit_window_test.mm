@@ -55,20 +55,6 @@ bool canPeek(UIView* view) {
     return ok;
 }
 
-/**
- * Returns once everything already queued on the main queue has run. A notification observer registered on the main
- * queue is delivered there, behind this marker, so after it the observers have acted.
- */
-void drainMainQueue() {
-    __block bool is_reached = false;
-    [NSOperationQueue.mainQueue addOperationWithBlock:^{
-      is_reached = true;
-    }];
-    while (!is_reached) {
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
-    }
-}
-
 class UIKitNativeWindowTest : public NativeBackendTest {
    protected:
     void SetUp() override {
@@ -162,9 +148,10 @@ TEST_F(UIKitNativeWindowTest, BecomeActiveTakesTheKeyboardOnlyWhileTheWindowLive
     [view resignFirstResponder];
     ASSERT_FALSE(view.isFirstResponder);
 
+    // The observers are registered on the main queue, and a notification posted on the main thread is delivered to
+    // them before post returns: nothing to wait for.
     // Positive control: a live view listens, so the notification makes it the first responder again.
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
-    drainMainQueue();
     EXPECT_TRUE(view.isFirstResponder);
 
     manager_->removeWindow(window_);
@@ -173,7 +160,6 @@ TEST_F(UIKitNativeWindowTest, BecomeActiveTakesTheKeyboardOnlyWhileTheWindowLive
     recorder_.clear();
 
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
-    drainMainQueue();
 
     EXPECT_FALSE(view.isFirstResponder) << "a removed window still answers to the application";
     EXPECT_TRUE(recorder_.events().empty());
