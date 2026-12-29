@@ -58,7 +58,7 @@
 #include <thread>
 
 #if defined(__EMSCRIPTEN__)
-#include "vertexnova/xwin/wasm_canvas_transfer.h"
+#include "vertexnova/xwin/web_canvas_transfer.h"
 
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>

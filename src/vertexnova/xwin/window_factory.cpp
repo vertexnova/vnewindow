@@ -29,8 +29,8 @@
 #if VNE_XWIN_HAS_WAYLAND
 #include "platform/linux/wayland/wayland_platform.h"
 #endif
-#if VNE_XWIN_HAS_WASM
-#include "platform/wasm/wasm_platform.h"
+#if VNE_XWIN_HAS_WEB
+#include "platform/web/web_platform.h"
 #endif
 #if VNE_XWIN_HAS_UIKIT
 #include "platform/uikit/uikit_platform.h"
@@ -73,9 +73,9 @@ std::unique_ptr<INativePlatform> makePlatform(WindowAPI window_api) {
         case WindowAPI::eWaylandWindow:
             return std::make_unique<WaylandPlatform>();
 #endif
-#if VNE_XWIN_HAS_WASM
-        case WindowAPI::eWasmWindow:
-            return std::make_unique<WasmPlatform>();
+#if VNE_XWIN_HAS_WEB
+        case WindowAPI::eWebWindow:
+            return std::make_unique<WebPlatform>();
 #endif
 #if VNE_XWIN_HAS_UIKIT
         case WindowAPI::eIosUikitWindow:
@@ -125,8 +125,8 @@ std::shared_ptr<WindowManager> WindowFactory::createWindowManager() {
 }
 
 WindowAPI WindowFactory::getDefaultWindowAPI() {
-#if VNE_XWIN_HAS_WASM
-    return WindowAPI::eWasmWindow;
+#if VNE_XWIN_HAS_WEB
+    return WindowAPI::eWebWindow;
 #elif VNE_XWIN_HAS_WIN32
     return WindowAPI::eWin32Window;
 #elif VNE_XWIN_HAS_ANDROID
@@ -160,8 +160,8 @@ std::vector<WindowAPI> WindowFactory::getAvailableWindowAPIs() {
 #if VNE_XWIN_HAS_WAYLAND
     apis.push_back(WindowAPI::eWaylandWindow);
 #endif
-#if VNE_XWIN_HAS_WASM
-    apis.push_back(WindowAPI::eWasmWindow);
+#if VNE_XWIN_HAS_WEB
+    apis.push_back(WindowAPI::eWebWindow);
 #endif
 #if VNE_XWIN_HAS_UIKIT
     apis.push_back(WindowAPI::eIosUikitWindow);
@@ -207,8 +207,8 @@ const char* toString(WindowAPI window_api) noexcept {
             return "eIosUikitWindow";
         case WindowAPI::eAndroidSurfaceWindow:
             return "eAndroidSurfaceWindow";
-        case WindowAPI::eWasmWindow:
-            return "eWasmWindow";
+        case WindowAPI::eWebWindow:
+            return "eWebWindow";
     }
     return "Unknown";
 }

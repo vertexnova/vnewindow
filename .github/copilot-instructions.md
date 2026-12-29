@@ -109,7 +109,7 @@ vnegfx: there is no shader pipeline skill.
 ### Project layout
 
 - Library: **src/vertexnova/xwin/** - Public API: **include/vertexnova/xwin/** - Tests: **tests/** - Examples: **examples/**
-- Platform backends: **src/vertexnova/xwin/platform/** (null, win32, cocoa, x11, wayland, uikit, android, wasm).
+- Platform backends: **src/vertexnova/xwin/platform/** (null, win32, cocoa, x11, wayland, uikit, android, web).
 - Dependencies: **deps/internal/** (vnecommon, vnelogging, vneevents), **deps/external/** (e.g. googletest). No top-level `external/` or `libs/`.
 
 ### CMake options

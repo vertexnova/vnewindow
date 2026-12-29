@@ -15,7 +15,7 @@ presentation.
 |---------|-------------|
 | C++ Application | Creates a manager with `WindowFactory`, opens windows, drains `vne::events` and polls `Input` |
 | VneCrossWindow (`vne::xwin`) | `WindowFactory`, `WindowManager` and `Window` over one backend |
-| Platform backends | Win32, Cocoa, X11, Wayland, UIKit, Android, WASM, Null |
+| Platform backends | Win32, Cocoa, X11, Wayland, UIKit, Android, Web, Null |
 | VneEvents (`vne::events`) | Typed event queue and `Input` polling; xwin fills them, the application drains them |
 
 ## Architecture
@@ -94,7 +94,7 @@ fields of `api` are set:
 | `eWaylandWindow` | `wl_display`, `wl_surface` |
 | `eIosUikitWindow` | `ui_window`, `ui_view`, `ca_layer` (a `CAMetalLayer`) |
 | `eAndroidSurfaceWindow` | `a_native_window` |
-| `eWasmWindow` | `canvas_id`, a CSS selector such as `#canvas` |
+| `eWebWindow` | `canvas_id`, a CSS selector such as `#canvas` |
 | `eNullWindow` | None |
 
 ## Platforms and capabilities

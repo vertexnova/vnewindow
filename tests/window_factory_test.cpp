@@ -26,7 +26,7 @@ constexpr WindowAPI kAllApis[] = {WindowAPI::eNullWindow,
                                   WindowAPI::eWaylandWindow,
                                   WindowAPI::eIosUikitWindow,
                                   WindowAPI::eAndroidSurfaceWindow,
-                                  WindowAPI::eWasmWindow};
+                                  WindowAPI::eWebWindow};
 
 bool isBuilt(WindowAPI api) {
     const std::vector<WindowAPI> built = WindowFactory::getAvailableWindowAPIs();

@@ -13,5 +13,5 @@ if (typeof document != 'undefined') {
         vnePost('/output', 'Aborted: ' + reason);
         vnePost('/exit', '1');
     };
-    Module['preRun'] = [function() { ENV['VNE_XWIN_REQUIRE_BACKENDS'] = 'wasm'; }];
+    Module['preRun'] = [function() { ENV['VNE_XWIN_REQUIRE_BACKENDS'] = 'web'; }];
 }

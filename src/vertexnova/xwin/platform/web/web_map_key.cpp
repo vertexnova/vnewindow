@@ -11,7 +11,7 @@
  * ----------------------------------------------------------------------
  */
 
-#include "wasm_map_key.h"
+#include "web_map_key.h"
 
 #include <cstring>
 #include <unordered_map>
@@ -114,7 +114,7 @@ static const std::unordered_map<std::string, KeyCode>& keyMap() {
     return kMap;
 }
 
-KeyCode mapEmscriptenKey(const char* code) {
+KeyCode mapWebKey(const char* code) {
     if (!code) {
         return KeyCode::eUnknown;
     }
@@ -123,7 +123,7 @@ KeyCode mapEmscriptenKey(const char* code) {
     return (it != m.end()) ? it->second : KeyCode::eUnknown;
 }
 
-MouseButton mapEmscriptenMouseButton(unsigned short button) {
+MouseButton mapWebMouseButton(unsigned short button) {
     switch (button) {
         case 0:
             return MouseButton::eLeft;
@@ -140,7 +140,7 @@ MouseButton mapEmscriptenMouseButton(unsigned short button) {
     }
 }
 
-uint8_t mapEmscriptenModifiers(bool shift, bool ctrl, bool alt, bool meta) {
+uint8_t mapWebModifiers(bool shift, bool ctrl, bool alt, bool meta) {
     uint8_t mods = 0;
     if (shift) {
         mods |= static_cast<uint8_t>(ModifierKey::eModShift);

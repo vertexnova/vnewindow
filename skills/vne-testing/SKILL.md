@@ -21,7 +21,7 @@ Executables, listed in `tests/CMakeLists.txt`:
 - `vnexwin_tests` - public API and exported classes, linked against `vnexwin`. No display.
 - `vnexwin_internal_tests` - classes the shared library hides (`WindowController`, `WindowRegistry`).
   Compiles the platform-neutral sources itself. No display.
-- `vnexwin_<backend>_tests` - one per native backend of the build (x11, wayland, win32, cocoa, uikit, wasm), CTest
+- `vnexwin_<backend>_tests` - one per native backend of the build (x11, wayland, win32, cocoa, uikit, web), CTest
   label `display-<backend>`. Each has `window_test.cpp` plus the files of that backend. Cocoa's and UIKit's files are
   Objective-C++ (`.mm`, ARC).
 - The Android host path (`android_bridge.h`) is built everywhere, so `android_bridge_test.cpp` runs in

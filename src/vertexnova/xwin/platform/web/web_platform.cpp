@@ -9,10 +9,10 @@
  * ----------------------------------------------------------------------
  */
 
-#include "wasm_platform.h"
+#include "web_platform.h"
 
-#include "wasm_map_key.h"
-#include "wasm_window.h"
+#include "web_map_key.h"
+#include "web_window.h"
 
 #include "common/window_controller.h"
 #include "event_emitter.h"
@@ -102,22 +102,22 @@ namespace vne::xwin {
 // Browser events
 // -------------------------------------------------------------------------------------------------
 
-EM_BOOL WasmPlatform::keyCallback(int event_type, const EmscriptenKeyboardEvent* event, void* user_data) {
-    auto* platform = static_cast<WasmPlatform*>(user_data);
+EM_BOOL WebPlatform::keyCallback(int event_type, const EmscriptenKeyboardEvent* event, void* user_data) {
+    auto* platform = static_cast<WebPlatform*>(user_data);
     if (platform == nullptr || event == nullptr || platform->focused_ == nullptr) {
         return EM_FALSE;
     }
     // DOM key codes are strings, so a custom WindowInputMapping does not apply to web keys.
     platform->focused_->controller().dispatchKey(
-        mapEmscriptenKey(event->code),
+        mapWebKey(event->code),
         event_type == EMSCRIPTEN_EVENT_KEYDOWN,
-        mapEmscriptenModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey));
+        mapWebModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey));
     return isClipboardShortcut(*event) ? EM_FALSE : EM_TRUE;
 }
 
-EM_BOOL WasmPlatform::visibilityCallback(int /*event_type*/,
-                                         const EmscriptenVisibilityChangeEvent* event,
-                                         void* /*user_data*/) {
+EM_BOOL WebPlatform::visibilityCallback(int /*event_type*/,
+                                        const EmscriptenVisibilityChangeEvent* event,
+                                        void* /*user_data*/) {
     if (event == nullptr) {
         return EM_FALSE;
     }
@@ -125,21 +125,21 @@ EM_BOOL WasmPlatform::visibilityCallback(int /*event_type*/,
     return EM_TRUE;
 }
 
-EM_BOOL WasmPlatform::resizeCallback(int /*event_type*/, const EmscriptenUiEvent* /*event*/, void* user_data) {
-    auto* platform = static_cast<WasmPlatform*>(user_data);
+EM_BOOL WebPlatform::resizeCallback(int /*event_type*/, const EmscriptenUiEvent* /*event*/, void* user_data) {
+    auto* platform = static_cast<WebPlatform*>(user_data);
     if (platform == nullptr) {
         return EM_FALSE;
     }
-    for (WasmNativeWindow* window : platform->windows_) {
+    for (WebNativeWindow* window : platform->windows_) {
         window->pageResized();
     }
     return EM_TRUE;
 }
 
-void WasmPlatform::pumpEvents() {
+void WebPlatform::pumpEvents() {
     // Moving the tab to another display changes the pixel ratio without any event of its own.
-    const std::vector<WasmNativeWindow*> windows = windows_;
-    for (WasmNativeWindow* window : windows) {
+    const std::vector<WebNativeWindow*> windows = windows_;
+    for (WebNativeWindow* window : windows) {
         window->checkPixelRatio();
     }
 }
@@ -148,21 +148,21 @@ void WasmPlatform::pumpEvents() {
 // Lifecycle
 // -------------------------------------------------------------------------------------------------
 
-WasmPlatform::~WasmPlatform() {
+WebPlatform::~WebPlatform() {
     disconnect();
 }
 
-bool WasmPlatform::connect(std::string& /*error*/) {
-    emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::keyCallback);
-    emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::keyCallback);
-    emscripten_set_visibilitychange_callback(this, 1, &WasmPlatform::visibilityCallback);
-    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WasmPlatform::resizeCallback);
+bool WebPlatform::connect(std::string& /*error*/) {
+    emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WebPlatform::keyCallback);
+    emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WebPlatform::keyCallback);
+    emscripten_set_visibilitychange_callback(this, 1, &WebPlatform::visibilityCallback);
+    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, 1, &WebPlatform::resizeCallback);
     vne_xwin_clipboard_connect();
     is_connected_ = true;
     return true;
 }
 
-void WasmPlatform::disconnect() {
+void WebPlatform::disconnect() {
     if (!is_connected_) {
         return;
     }
@@ -174,15 +174,15 @@ void WasmPlatform::disconnect() {
     is_connected_ = false;
 }
 
-std::unique_ptr<INativeWindow> WasmPlatform::createWindow(WindowController& controller) {
-    return std::make_unique<WasmNativeWindow>(controller, *this);
+std::unique_ptr<INativeWindow> WebPlatform::createWindow(WindowController& controller) {
+    return std::make_unique<WebNativeWindow>(controller, *this);
 }
 
-void WasmPlatform::addWindow(WasmNativeWindow* window) {
+void WebPlatform::addWindow(WebNativeWindow* window) {
     windows_.push_back(window);
 }
 
-void WasmPlatform::removeWindow(WasmNativeWindow* window) noexcept {
+void WebPlatform::removeWindow(WebNativeWindow* window) noexcept {
     std::erase(windows_, window);
     if (focused_ != window) {
         return;
@@ -198,11 +198,11 @@ void WasmPlatform::removeWindow(WasmNativeWindow* window) noexcept {
 // Setters
 // -------------------------------------------------------------------------------------------------
 
-void WasmPlatform::focusWindow(INativeWindow& window) {
-    focus(static_cast<WasmNativeWindow&>(window));
+void WebPlatform::focusWindow(INativeWindow& window) {
+    focus(static_cast<WebNativeWindow&>(window));
 }
 
-void WasmPlatform::focus(WasmNativeWindow& window) {
+void WebPlatform::focus(WebNativeWindow& window) {
     if (focused_ == &window) {
         return;
     }
@@ -214,11 +214,11 @@ void WasmPlatform::focus(WasmNativeWindow& window) {
     window.controller().notifyFocus(true);
 }
 
-void WasmPlatform::setClipboardText(const std::string& utf8_text) {
+void WebPlatform::setClipboardText(const std::string& utf8_text) {
     vne_xwin_clipboard_set(utf8_text.c_str());
 }
 
-std::string WasmPlatform::clipboardText() {
+std::string WebPlatform::clipboardText() {
     char* text = vne_xwin_clipboard_get();
     std::string result(text != nullptr ? text : "");
     std::free(text);
@@ -229,19 +229,19 @@ std::string WasmPlatform::clipboardText() {
 // Getters
 // -------------------------------------------------------------------------------------------------
 
-bool WasmPlatform::hasPrimary() const noexcept {
+bool WebPlatform::hasPrimary() const noexcept {
     return std::any_of(windows_.begin(), windows_.end(), [](const auto* window) { return window->isPrimary(); });
 }
 
-WindowAPI WasmPlatform::api() const noexcept {
-    return WindowAPI::eWasmWindow;
+WindowAPI WebPlatform::api() const noexcept {
+    return WindowAPI::eWebWindow;
 }
 
-std::string WasmPlatform::info() const {
+std::string WebPlatform::info() const {
     return "WebAssembly / Emscripten";
 }
 
-WindowCapabilities WasmPlatform::capabilities() const {
+WindowCapabilities WebPlatform::capabilities() const {
     const bool shell = vne_xwin_has_shell() != 0;
     WindowCapabilities capabilities;
     capabilities.multiple_windows = shell;
@@ -255,7 +255,7 @@ WindowCapabilities WasmPlatform::capabilities() const {
     return capabilities;
 }
 
-std::vector<MonitorInfo> WasmPlatform::monitors() const {
+std::vector<MonitorInfo> WebPlatform::monitors() const {
     // A page only learns about the screen it is on.
     MonitorInfo monitor;
     monitor.name = "screen";

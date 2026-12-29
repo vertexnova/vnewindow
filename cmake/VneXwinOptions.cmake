@@ -54,7 +54,7 @@ option(VNE_XWIN_ENABLE_COCOA "Build macOS Cocoa backend" ON)
 option(VNE_XWIN_ENABLE_X11 "Build Linux X11 backend" ON)
 option(VNE_XWIN_ENABLE_XCB "Enable X11/XCB native handle bridge" ON)
 option(VNE_XWIN_ENABLE_WAYLAND "Build Linux Wayland (xdg-shell) backend" OFF)
-option(VNE_XWIN_ENABLE_WASM "Build Emscripten wasm backend" ON)
+option(VNE_XWIN_ENABLE_WEB "Build web (Emscripten) backend" ON)
 option(VNE_XWIN_ENABLE_UIKIT "Build iOS UIKit backend" ON)
 option(VNE_XWIN_ENABLE_ANDROID "Build Android ANativeWindow backend" ON)
 

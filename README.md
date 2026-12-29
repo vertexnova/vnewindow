@@ -136,7 +136,7 @@ Every option is described in [scripts/README.md](scripts/README.md).
 | `VNE_XWIN_ENABLE_WAYLAND` | `OFF` | Build the Wayland backend next to X11 |
 | `VNE_XWIN_ENABLE_X11` | `ON` | Build the X11 backend |
 | `VNE_XWIN_ENABLE_XCB` | `ON` | Also fill the XCB fields of the native handle, if `x11-xcb` is found |
-| `VNE_XWIN_ENABLE_WIN32`, `_COCOA`, `_UIKIT`, `_ANDROID`, `_WASM` | `ON` | Build that backend on its own platform; no effect elsewhere |
+| `VNE_XWIN_ENABLE_WIN32`, `_COCOA`, `_UIKIT`, `_ANDROID`, `_WEB` | `ON` | Build that backend on its own platform; no effect elsewhere |
 | `VNE_XWIN_TEST_BROWSER` | empty | Chrome or Chromium executable that runs the web backend tests |
 | `ENABLE_DOXYGEN` | `OFF` | Add the `vnexwin_doc_doxygen` target (top-level builds); see [docs/README.md](docs/README.md#api-reference-doxygen) |
 | `ENABLE_COVERAGE` | `OFF` | Coverage instrumentation (GCC, Clang) |
@@ -226,7 +226,7 @@ int main() {
 }
 ```
 
-The [web entry point of the examples](examples/common/platform/wasm/main.cpp) works the same way.
+The [web entry point of the examples](examples/common/platform/web/main.cpp) works the same way.
 
 ### Receive events
 
@@ -295,7 +295,7 @@ cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug -DVNE_XWIN_TESTS=ON
 cmake --build build/shared
 ctest -C Debug --test-dir build/shared --output-on-failure
 ctest -C Debug --test-dir build/shared -LE display    # only tests that need no display
-ctest -C Debug --test-dir build/shared -L x11         # one backend: x11, wayland, win32, cocoa, wasm
+ctest -C Debug --test-dir build/shared -L x11         # one backend: x11, wayland, win32, cocoa, web
 ```
 
 | Program | Covers |
@@ -305,7 +305,7 @@ ctest -C Debug --test-dir build/shared -L x11         # one backend: x11, waylan
 | `vnexwin_<backend>_tests` | One native backend; skipped when its window system cannot be reached |
 
 - Set the environment variable `VNE_XWIN_REQUIRE_BACKENDS=x11,wayland` to make an unreachable backend fail instead of skip.
-- In a web build the unit tests run under Node.js. `vnexwin_wasm_tests` needs a browser: configure with `-DVNE_XWIN_TEST_BROWSER=<path to Chrome or Chromium>` on a Linux or macOS host.
+- In a web build the unit tests run under Node.js. `vnexwin_web_tests` needs a browser: configure with `-DVNE_XWIN_TEST_BROWSER=<path to Chrome or Chromium>` on a Linux or macOS host.
 - CI builds and tests Linux (GCC, Clang, static, Wayland, ASan with UBSan), macOS, Windows and the web. iOS and Android are only compiled, and the examples are not built.
 
 How to write a test is described in [skills/vne-testing](skills/vne-testing/SKILL.md).

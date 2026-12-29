@@ -8,7 +8,7 @@
  * Autodoc:   yes
  * ---------------------------------------------------------------------- */
 
-#include "vertexnova/xwin/wasm_canvas_transfer.h"
+#include "vertexnova/xwin/web_canvas_transfer.h"
 
 #include <atomic>
 

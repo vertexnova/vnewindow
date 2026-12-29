@@ -25,10 +25,10 @@ namespace {
 
 using vne::events::EventType;
 
-class WasmNativeWindowTest : public NativeBackendTest {
+class WebNativeWindowTest : public NativeBackendTest {
    protected:
     void SetUp() override {
-        connect(WindowAPI::eWasmWindow);
+        connect(WindowAPI::eWebWindow);
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }
@@ -41,7 +41,7 @@ class WasmNativeWindowTest : public NativeBackendTest {
     std::shared_ptr<Window> window_;
 };
 
-TEST_F(WasmNativeWindowTest, KeysReachTheFocusedWindow) {
+TEST_F(WebNativeWindowTest, KeysReachTheFocusedWindow) {
     EXPECT_TRUE(window_->isFocused());
     // clang-format off
     EM_ASM({
@@ -55,7 +55,7 @@ TEST_F(WasmNativeWindowTest, KeysReachTheFocusedWindow) {
     EXPECT_EQ(recorder_.events()[0].modifiers, vne::events::eModShift);
 }
 
-TEST_F(WasmNativeWindowTest, ButtonsCarryThePositionInsideTheCanvas) {
+TEST_F(WebNativeWindowTest, ButtonsCarryThePositionInsideTheCanvas) {
     // clang-format off
     EM_ASM({
         var canvas = document.querySelector('#canvas');
@@ -72,7 +72,7 @@ TEST_F(WasmNativeWindowTest, ButtonsCarryThePositionInsideTheCanvas) {
     EXPECT_NEAR(recorder_.events()[0].y, 22.0, 1.0);
 }
 
-TEST_F(WasmNativeWindowTest, WheelUpIsPositiveInNotches) {
+TEST_F(WebNativeWindowTest, WheelUpIsPositiveInNotches) {
     // clang-format off
     EM_ASM({
         var canvas = document.querySelector('#canvas');
@@ -86,7 +86,7 @@ TEST_F(WasmNativeWindowTest, WheelUpIsPositiveInNotches) {
     EXPECT_DOUBLE_EQ(recorder_.events()[1].y_offset, -1.0);
 }
 
-TEST_F(WasmNativeWindowTest, ClosedWindowNoLongerListens) {
+TEST_F(WebNativeWindowTest, ClosedWindowNoLongerListens) {
     window_->close();
     recorder_.clear();
     // clang-format off

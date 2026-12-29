@@ -15,7 +15,7 @@
 #include "common/gl/gl_info.h"
 
 #include "vertexnova/xwin/native_window_handle.h"
-#include "vertexnova/xwin/wasm_canvas_transfer.h"
+#include "vertexnova/xwin/web_canvas_transfer.h"
 #include "vertexnova/xwin/xwin_types.h"
 
 #include <utility>

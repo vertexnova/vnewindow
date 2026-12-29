@@ -11,7 +11,7 @@
 
 /* The browser tables are plain C++, so they are tested on every platform. */
 
-#include "platform/wasm/wasm_map_key.h"
+#include "platform/web/web_map_key.h"
 
 #include <gtest/gtest.h>
 
@@ -23,7 +23,7 @@ namespace {
 using vne::events::KeyCode;
 using vne::events::MouseButton;
 
-TEST(WasmMapKeyTest, DomCodesMapToKeys) {
+TEST(WebMapKeyTest, DomCodesMapToKeys) {
     const std::pair<const char*, KeyCode> cases[] = {
         {"KeyA", KeyCode::eA},
         {"KeyZ", KeyCode::eZ},
@@ -47,23 +47,23 @@ TEST(WasmMapKeyTest, DomCodesMapToKeys) {
         {nullptr, KeyCode::eUnknown},
     };
     for (const auto& [code, key] : cases) {
-        EXPECT_EQ(mapEmscriptenKey(code), key) << (code != nullptr ? code : "null");
+        EXPECT_EQ(mapWebKey(code), key) << (code != nullptr ? code : "null");
     }
 }
 
-TEST(WasmMapKeyTest, DomButtonsPutTheMiddleOneSecond) {
-    EXPECT_EQ(mapEmscriptenMouseButton(0), MouseButton::eLeft);
-    EXPECT_EQ(mapEmscriptenMouseButton(1), MouseButton::eMiddle);
-    EXPECT_EQ(mapEmscriptenMouseButton(2), MouseButton::eRight);
-    EXPECT_EQ(mapEmscriptenMouseButton(3), MouseButton::eButton3);
-    EXPECT_EQ(mapEmscriptenMouseButton(4), MouseButton::eButton4);
-    EXPECT_EQ(mapEmscriptenMouseButton(5), MouseButton::eUnknown);
+TEST(WebMapKeyTest, DomButtonsPutTheMiddleOneSecond) {
+    EXPECT_EQ(mapWebMouseButton(0), MouseButton::eLeft);
+    EXPECT_EQ(mapWebMouseButton(1), MouseButton::eMiddle);
+    EXPECT_EQ(mapWebMouseButton(2), MouseButton::eRight);
+    EXPECT_EQ(mapWebMouseButton(3), MouseButton::eButton3);
+    EXPECT_EQ(mapWebMouseButton(4), MouseButton::eButton4);
+    EXPECT_EQ(mapWebMouseButton(5), MouseButton::eUnknown);
 }
 
-TEST(WasmMapKeyTest, ModifiersCombine) {
-    EXPECT_EQ(mapEmscriptenModifiers(false, false, false, false), 0U);
-    EXPECT_EQ(mapEmscriptenModifiers(true, false, true, false), vne::events::eModShift | vne::events::eModAlt);
-    EXPECT_EQ(mapEmscriptenModifiers(false, true, false, true), vne::events::eModCtrl | vne::events::eModMeta);
+TEST(WebMapKeyTest, ModifiersCombine) {
+    EXPECT_EQ(mapWebModifiers(false, false, false, false), 0U);
+    EXPECT_EQ(mapWebModifiers(true, false, true, false), vne::events::eModShift | vne::events::eModAlt);
+    EXPECT_EQ(mapWebModifiers(false, true, false, true), vne::events::eModCtrl | vne::events::eModMeta);
 }
 
 }  // namespace

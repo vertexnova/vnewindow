@@ -19,7 +19,7 @@
 
 namespace vne::xwin {
 
-class WasmNativeWindow;
+class WebNativeWindow;
 
 /**
  * @brief The browser page. One canvas, or several when the page provides a `window.VneShell`.
@@ -27,9 +27,9 @@ class WasmNativeWindow;
  * Events arrive through browser callbacks, so there is no queue to pump. The keyboard is read from
  * the page and routed to the focused window.
  */
-class WasmPlatform final : public INativePlatform {
+class WebPlatform final : public INativePlatform {
    public:
-    ~WasmPlatform() override;
+    ~WebPlatform() override;
 
     [[nodiscard]] bool connect(std::string& error) override;
     void disconnect() override;
@@ -45,10 +45,10 @@ class WasmPlatform final : public INativePlatform {
     [[nodiscard]] WindowCapabilities capabilities() const override;
     [[nodiscard]] std::vector<MonitorInfo> monitors() const override;
 
-    // Used by WasmNativeWindow
-    void addWindow(WasmNativeWindow* window);
-    void removeWindow(WasmNativeWindow* window) noexcept;
-    void focus(WasmNativeWindow& window);
+    // Used by WebNativeWindow
+    void addWindow(WebNativeWindow* window);
+    void removeWindow(WebNativeWindow* window) noexcept;
+    void focus(WebNativeWindow& window);
     /** @brief True while a window draws into the page's own `#canvas`. */
     [[nodiscard]] bool hasPrimary() const noexcept;
 
@@ -58,8 +58,8 @@ class WasmPlatform final : public INativePlatform {
     static EM_BOOL resizeCallback(int event_type, const EmscriptenUiEvent* event, void* user_data);
 
     bool is_connected_ = false;
-    std::vector<WasmNativeWindow*> windows_;
-    WasmNativeWindow* focused_ = nullptr;
+    std::vector<WebNativeWindow*> windows_;
+    WebNativeWindow* focused_ = nullptr;
 };
 
 }  // namespace vne::xwin

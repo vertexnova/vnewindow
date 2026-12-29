@@ -25,7 +25,7 @@ set(XWIN_SOURCES
     time_step.cpp
     event_emitter.cpp
     input_mapping.cpp
-    wasm_canvas_transfer.cpp
+    web_canvas_transfer.cpp
     common/window_controller.cpp
     common/window_registry.cpp
     platform/android/android_bridge.cpp  # built everywhere: it only reports to WindowController
@@ -39,7 +39,7 @@ set(XWIN_PUBLIC_HEADERS
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/monitor_info.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/native_window_handle.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/time_step.h
-    ${VNE_INCLUDE_DIR}/vertexnova/xwin/wasm_canvas_transfer.h
+    ${VNE_INCLUDE_DIR}/vertexnova/xwin/web_canvas_transfer.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_capabilities.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_descriptor.h
@@ -75,9 +75,9 @@ set(XWIN_PRIVATE_HEADERS
     platform/uikit/uikit_main_sync.h
     platform/uikit/uikit_window.h
     platform/uikit/uikit_platform.h
-    platform/wasm/wasm_map_key.h
-    platform/wasm/wasm_window.h
-    platform/wasm/wasm_platform.h
+    platform/web/web_map_key.h
+    platform/web/web_window.h
+    platform/web/web_platform.h
     platform/win32/win32_map_key.h
     platform/win32/win32_system_function.h
     platform/win32/win32_window.h
