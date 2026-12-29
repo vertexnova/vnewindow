@@ -9,14 +9,14 @@
  * ----------------------------------------------------------------------
  */
 
-#include "wasm_window.h"
+#include "web_window.h"
 
-#include "wasm_map_key.h"
-#include "wasm_platform.h"
+#include "web_map_key.h"
+#include "web_platform.h"
 
 #include "common/window_controller.h"
 
-#include "vertexnova/xwin/wasm_canvas_transfer.h"
+#include "vertexnova/xwin/web_canvas_transfer.h"
 
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
@@ -82,8 +82,8 @@ namespace vne::xwin {
 namespace {
 
 /** The shell lays windows out and reports each new size from JavaScript with only an id. */
-std::unordered_map<int, WasmNativeWindow*>& shellWindows() {
-    static std::unordered_map<int, WasmNativeWindow*> windows;
+std::unordered_map<int, WebNativeWindow*>& shellWindows() {
+    static std::unordered_map<int, WebNativeWindow*> windows;
     return windows;
 }
 
@@ -120,13 +120,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void vne_xwin_on_shell_resize(int id, int width,
 // Browser events
 // -------------------------------------------------------------------------------------------------
 
-EM_BOOL WasmNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEvent* event, void* user_data) {
-    auto* window = static_cast<WasmNativeWindow*>(user_data);
+EM_BOOL WebNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEvent* event, void* user_data) {
+    auto* window = static_cast<WebNativeWindow*>(user_data);
     if (window == nullptr || event == nullptr) {
         return EM_FALSE;
     }
     WindowController& controller = window->controller_;
-    const uint8_t modifiers = mapEmscriptenModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
+    const uint8_t modifiers = mapWebModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
 
     EmscriptenPointerlockChangeEvent lock{};
     if (window->is_pointer_disabled_ && emscripten_get_pointerlock_status(&lock) == EMSCRIPTEN_RESULT_SUCCESS
@@ -154,7 +154,7 @@ EM_BOOL WasmNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEve
             emscripten_request_pointerlock(window->selector_.c_str(), 1);
         }
     }
-    const vne::events::MouseButton button = mapEmscriptenMouseButton(event->button);
+    const vne::events::MouseButton button = mapWebMouseButton(event->button);
     if (static_cast<uint8_t>(button) > static_cast<uint8_t>(vne::events::MouseButton::eLast)) {
         return EM_FALSE;
     }
@@ -162,30 +162,29 @@ EM_BOOL WasmNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEve
     return EM_TRUE;
 }
 
-EM_BOOL WasmNativeWindow::wheelCallback(int /*event_type*/, const EmscriptenWheelEvent* event, void* user_data) {
-    auto* window = static_cast<WasmNativeWindow*>(user_data);
+EM_BOOL WebNativeWindow::wheelCallback(int /*event_type*/, const EmscriptenWheelEvent* event, void* user_data) {
+    auto* window = static_cast<WebNativeWindow*>(user_data);
     if (window == nullptr || event == nullptr) {
         return EM_FALSE;
     }
     const auto& mouse = event->mouse;
-    window->controller_.dispatchScroll(
-        -wheelNotches(event->deltaX, event->deltaMode),
-        -wheelNotches(event->deltaY, event->deltaMode),
-        mouse.targetX,
-        mouse.targetY,
-        mapEmscriptenModifiers(mouse.shiftKey, mouse.ctrlKey, mouse.altKey, mouse.metaKey));
+    window->controller_.dispatchScroll(-wheelNotches(event->deltaX, event->deltaMode),
+                                       -wheelNotches(event->deltaY, event->deltaMode),
+                                       mouse.targetX,
+                                       mouse.targetY,
+                                       mapWebModifiers(mouse.shiftKey, mouse.ctrlKey, mouse.altKey, mouse.metaKey));
     return EM_TRUE;
 }
 
-EM_BOOL WasmNativeWindow::touchCallback(int event_type, const EmscriptenTouchEvent* event, void* user_data) {
-    auto* window = static_cast<WasmNativeWindow*>(user_data);
+EM_BOOL WebNativeWindow::touchCallback(int event_type, const EmscriptenTouchEvent* event, void* user_data) {
+    auto* window = static_cast<WebNativeWindow*>(user_data);
     if (window == nullptr || event == nullptr) {
         return EM_FALSE;
     }
     const TouchPhase phase = event_type == EMSCRIPTEN_EVENT_TOUCHSTART  ? TouchPhase::eDown
                              : event_type == EMSCRIPTEN_EVENT_TOUCHMOVE ? TouchPhase::eMove
                                                                         : TouchPhase::eUp;
-    const uint8_t modifiers = mapEmscriptenModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
+    const uint8_t modifiers = mapWebModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
     for (int i = 0; i < event->numTouches; ++i) {
         const EmscriptenTouchPoint& point = event->touches[i];
         if (point.isChanged) {
@@ -199,10 +198,10 @@ EM_BOOL WasmNativeWindow::touchCallback(int event_type, const EmscriptenTouchEve
     return EM_TRUE;
 }
 
-EM_BOOL WasmNativeWindow::fullscreenCallback(int /*event_type*/,
-                                             const EmscriptenFullscreenChangeEvent* event,
-                                             void* user_data) {
-    auto* window = static_cast<WasmNativeWindow*>(user_data);
+EM_BOOL WebNativeWindow::fullscreenCallback(int /*event_type*/,
+                                            const EmscriptenFullscreenChangeEvent* event,
+                                            void* user_data) {
+    auto* window = static_cast<WebNativeWindow*>(user_data);
     if (window == nullptr || event == nullptr || static_cast<bool>(event->isFullscreen) == window->is_fullscreen_) {
         return EM_FALSE;
     }
@@ -226,20 +225,20 @@ EM_BOOL WasmNativeWindow::fullscreenCallback(int /*event_type*/,
     return EM_TRUE;
 }
 
-void WasmNativeWindow::pageResized() {
+void WebNativeWindow::pageResized() {
     // A shell lays its own panels out; fullscreen covers the screen whatever the page does.
     if (is_created_ && !is_in_shell_ && is_primary_ && !is_fullscreen_) {
         applySize(static_cast<uint32_t>(vne_xwin_viewport(0)), static_cast<uint32_t>(vne_xwin_viewport(1)));
     }
 }
 
-void WasmNativeWindow::checkPixelRatio() {
+void WebNativeWindow::checkPixelRatio() {
     if (is_created_ && static_cast<float>(emscripten_get_device_pixel_ratio()) != pixel_ratio_) {
         applySize(width_, height_);
     }
 }
 
-void WasmNativeWindow::applySize(uint32_t width, uint32_t height) {
+void WebNativeWindow::applySize(uint32_t width, uint32_t height) {
     if (!is_created_ || width == 0U || height == 0U) {
         return;
     }
@@ -271,15 +270,15 @@ void WasmNativeWindow::applySize(uint32_t width, uint32_t height) {
 // Lifecycle
 // -------------------------------------------------------------------------------------------------
 
-WasmNativeWindow::WasmNativeWindow(WindowController& controller, WasmPlatform& platform) noexcept
+WebNativeWindow::WebNativeWindow(WindowController& controller, WebPlatform& platform) noexcept
     : controller_(controller)
     , platform_(platform) {}
 
-WasmNativeWindow::~WasmNativeWindow() {
+WebNativeWindow::~WebNativeWindow() {
     destroy();
 }
 
-bool WasmNativeWindow::create(const WindowDescriptor& descriptor, std::string& error) {
+bool WebNativeWindow::create(const WindowDescriptor& descriptor, std::string& error) {
     shell_id_ = static_cast<int>(controller_.id());
     is_primary_ = !platform_.hasPrimary();
     const bool has_shell = platform_.capabilities().multiple_windows;
@@ -332,7 +331,7 @@ bool WasmNativeWindow::create(const WindowDescriptor& descriptor, std::string& e
     return true;
 }
 
-void WasmNativeWindow::destroy() {
+void WebNativeWindow::destroy() {
     if (!is_created_) {
         return;
     }
@@ -346,7 +345,7 @@ void WasmNativeWindow::destroy() {
     platform_.removeWindow(this);
 }
 
-void WasmNativeWindow::setCallbacks(bool enabled) {
+void WebNativeWindow::setCallbacks(bool enabled) {
     const char* target = selector_.c_str();
     void* data = enabled ? this : nullptr;
     emscripten_set_mousedown_callback(target, data, 1, enabled ? &mouseCallback : nullptr);
@@ -364,7 +363,7 @@ void WasmNativeWindow::setCallbacks(bool enabled) {
 // Setters
 // -------------------------------------------------------------------------------------------------
 
-void WasmNativeWindow::setTitle(const std::string& utf8_title) {
+void WebNativeWindow::setTitle(const std::string& utf8_title) {
     if (is_in_shell_) {
         vne_xwin_shell_set_title(shell_id_, utf8_title.c_str());
     } else {
@@ -372,7 +371,7 @@ void WasmNativeWindow::setTitle(const std::string& utf8_title) {
     }
 }
 
-void WasmNativeWindow::setMode(WindowMode mode, uint32_t /*monitor*/) {
+void WebNativeWindow::setMode(WindowMode mode, uint32_t /*monitor*/) {
     // The browser only grants fullscreen from a user gesture, so the request may be deferred and
     // the new mode is reported when it happens.
     requested_mode_ = mode;
@@ -383,14 +382,14 @@ void WasmNativeWindow::setMode(WindowMode mode, uint32_t /*monitor*/) {
     }
 }
 
-void WasmNativeWindow::setPosition(int32_t x, int32_t y) {
+void WebNativeWindow::setPosition(int32_t x, int32_t y) {
     if (is_in_shell_) {
         vne_xwin_shell_set_position(shell_id_, x, y);
         controller_.notifyMove({x, y});
     }
 }
 
-void WasmNativeWindow::setSize(uint32_t width, uint32_t height) {
+void WebNativeWindow::setSize(uint32_t width, uint32_t height) {
     if (is_fullscreen_) {
         return;
     }
@@ -402,7 +401,7 @@ void WasmNativeWindow::setSize(uint32_t width, uint32_t height) {
     applySize(width, height);
 }
 
-void WasmNativeWindow::setCursor(WindowCursor cursor) {
+void WebNativeWindow::setCursor(WindowCursor cursor) {
     vne_xwin_set_cursor_css(selector_.c_str(), cursor == WindowCursor::eNormal ? "auto" : "none");
     const bool disable = cursor == WindowCursor::eDisabled;
     if (disable && !is_pointer_disabled_) {
@@ -413,7 +412,7 @@ void WasmNativeWindow::setCursor(WindowCursor cursor) {
     is_pointer_disabled_ = disable;
 }
 
-void WasmNativeWindow::focusElement() const {
+void WebNativeWindow::focusElement() const {
     if (is_in_shell_) {
         vne_xwin_shell_focus_window(shell_id_);
     } else {
@@ -425,9 +424,9 @@ void WasmNativeWindow::focusElement() const {
 // Getters
 // -------------------------------------------------------------------------------------------------
 
-NativeWindowHandle WasmNativeWindow::nativeHandle() const {
+NativeWindowHandle WebNativeWindow::nativeHandle() const {
     NativeWindowHandle handle{};
-    handle.api = WindowAPI::eWasmWindow;
+    handle.api = WindowAPI::eWebWindow;
     handle.canvas_id = selector_.c_str();
     return handle;
 }

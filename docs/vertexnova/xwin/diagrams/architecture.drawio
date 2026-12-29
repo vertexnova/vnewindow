@@ -25,7 +25,7 @@
                 <mxCell id="b1-c0" value="WindowFactory&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;createWindowManager / getVersion / getLastError&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#e65100;strokeWidth=3;fontStyle=1;fontSize=12;fontColor=#bf360c;" parent="1" vertex="1">
                     <mxGeometry x="216" y="166" width="416" height="52" as="geometry"/>
                 </mxCell>
-                <mxCell id="b1-c1" value="WindowAPI&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;eNullWindow ... eWasmWindow&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#e65100;strokeWidth=3;fontStyle=1;fontSize=12;fontColor=#bf360c;" parent="1" vertex="1">
+                <mxCell id="b1-c1" value="WindowAPI&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;eNullWindow ... eWebWindow&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#e65100;strokeWidth=3;fontStyle=1;fontSize=12;fontColor=#bf360c;" parent="1" vertex="1">
                     <mxGeometry x="640" y="166" width="416" height="52" as="geometry"/>
                 </mxCell>
                 <mxCell id="b2-band" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0f7fa;strokeColor=#80deea;strokeWidth=1;arcSize=8;" parent="1" vertex="1">
@@ -109,7 +109,7 @@
                 <mxCell id="b6-c6" value="Android" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2e7d32;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#1b5e20;" parent="1" vertex="1">
                     <mxGeometry x="840" y="686" width="100" height="52" as="geometry"/>
                 </mxCell>
-                <mxCell id="b6-c7" value="WASM" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1565c0;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#0d47a1;" parent="1" vertex="1">
+                <mxCell id="b6-c7" value="Web" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1565c0;strokeWidth=2;fontStyle=1;fontSize=12;fontColor=#0d47a1;" parent="1" vertex="1">
                     <mxGeometry x="948" y="686" width="108" height="52" as="geometry"/>
                 </mxCell>
                 <mxCell id="b7-band" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e5f5;strokeColor=#ce93d8;strokeWidth=1;arcSize=8;" parent="1" vertex="1">

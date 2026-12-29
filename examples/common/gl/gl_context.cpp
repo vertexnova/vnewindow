@@ -59,7 +59,7 @@ std::unique_ptr<IGlContext> createGlContext(std::shared_ptr<Window> window) {
             return createEaglContext(std::move(window));
 #endif
 #if defined(VNE_EXAMPLE_GL_WEBGL)
-        case WindowAPI::eWasmWindow:
+        case WindowAPI::eWebWindow:
             return createWebGlContext(std::move(window));
 #endif
         default:

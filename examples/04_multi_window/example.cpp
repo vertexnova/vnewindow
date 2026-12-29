@@ -81,7 +81,7 @@ class MultiWindowExample final : public vne::xwin::examples::IExample {
             VNE_LOG_INFO << "This backend hosts a single window; child windows are skipped.";
             return true;
         }
-        if (manager.getWindowAPI() == vne::xwin::WindowAPI::eWasmWindow) {
+        if (manager.getWindowAPI() == vne::xwin::WindowAPI::eWebWindow) {
             VNE_LOG_INFO << "Web: each window is a panel inside #vne-desktop; click a panel to focus it, then type.";
         }
         openChild();

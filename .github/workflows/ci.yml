@@ -318,7 +318,7 @@ jobs:
       - name: Build
         run: cmake --build build/static/Release --parallel
 
-      # Unit tests run under Node.js; vnexwin_wasm_tests runs in the runner's own headless Chrome.
+      # Unit tests run under Node.js; vnexwin_web_tests runs in the runner's own headless Chrome.
       - name: Test
         run: ctest --test-dir build/static/Release --output-on-failure
 

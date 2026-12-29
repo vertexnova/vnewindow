@@ -10,7 +10,7 @@
  * ---------------------------------------------------------------------- */
 
 /**
- * @file wasm_canvas_transfer.h
+ * @file web_canvas_transfer.h
  * @brief One authoritative answer to "has the page canvas been handed to a worker?".
  *
  * After @c canvas.transferControlToOffscreen() the HTML canvas becomes a placeholder. Reading or

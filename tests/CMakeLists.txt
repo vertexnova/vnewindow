@@ -27,7 +27,7 @@ endif()
 #   vnexwin_tests           public API and exported classes, linked against vnexwin. No display. Includes the
 #                           Android bridge, which is built on every platform.
 #   vnexwin_internal_tests  classes the shared library does not export. No display.
-#   vnexwin_<backend>_tests one per native backend of this build (x11, wayland, win32, cocoa, uikit, wasm).
+#   vnexwin_<backend>_tests one per native backend of this build (x11, wayland, win32, cocoa, uikit, web).
 #                           CTest label "display-<backend>": ctest -L x11 runs one, ctest -LE display none.
 
 get_target_property(_vnexwin_defs vnexwin COMPILE_DEFINITIONS)
@@ -64,7 +64,7 @@ vne_xwin_add_tests(vnexwin_tests)
 # No VNE_XWIN_HAS_* is defined here, so WindowFactory offers the null backend only.
 set(_vx_src ${VNE_SRC_DIR}/vertexnova/xwin)
 add_executable(vnexwin_internal_tests
-    wasm_map_key_test.cpp
+    web_map_key_test.cpp
     window_controller_test.cpp
     window_registry_test.cpp
     ${_vx_src}/common/window_controller.cpp
@@ -73,7 +73,7 @@ add_executable(vnexwin_internal_tests
     ${_vx_src}/input_mapping.cpp
     ${_vx_src}/platform/null/null_platform.cpp
     ${_vx_src}/platform/null/null_window.cpp
-    ${_vx_src}/platform/wasm/wasm_map_key.cpp
+    ${_vx_src}/platform/web/web_map_key.cpp
     ${_vx_src}/window.cpp
     ${_vx_src}/window_factory.cpp
     ${_vx_src}/window_manager.cpp
@@ -139,4 +139,4 @@ if(TARGET vnexwin_uikit_tests)
     target_link_libraries(vnexwin_uikit_tests PRIVATE "-framework UIKit" "-framework QuartzCore")
 endif()
 
-vne_xwin_add_backend_tests(WASM eWasmWindow wasm_window_test.cpp)
+vne_xwin_add_backend_tests(WEB eWebWindow web_window_test.cpp)

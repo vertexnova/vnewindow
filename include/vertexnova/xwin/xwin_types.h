@@ -32,7 +32,7 @@ enum class WindowAPI {
     eIosUikitWindow = 40,  // iOS, visionOS, and tvOS (UIKit)
     eAndroidSurfaceWindow = 50,
 
-    eWasmWindow = 60,  // Emscripten canvas
+    eWebWindow = 60,  // Browser canvas (Emscripten)
 };
 
 /** @brief How a window occupies the screen. */

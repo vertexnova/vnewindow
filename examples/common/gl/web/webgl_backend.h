@@ -21,7 +21,7 @@
 namespace vne::xwin::examples {
 
 /**
- * @brief Called by createGlContext() for eWasmWindow.
+ * @brief Called by createGlContext() for eWebWindow.
  * @return A context bound to the calling thread, or nullptr with the reason logged.
  */
 [[nodiscard]] std::unique_ptr<IGlContext> createWebGlContext(std::shared_ptr<Window> window);

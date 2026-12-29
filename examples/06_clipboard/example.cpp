@@ -50,7 +50,7 @@ class ClipboardExample final : public vne::xwin::examples::IExample {
         }
         VNE_LOG_INFO << "Copy out: press C in this window, then paste in a text editor.";
         VNE_LOG_INFO << "Paste in: copy text in a text editor, then press V in this window.";
-        if (window.getWindowAPI() == vne::xwin::WindowAPI::eWasmWindow) {
+        if (window.getWindowAPI() == vne::xwin::WindowAPI::eWebWindow) {
             VNE_LOG_INFO << "In a browser, paste with Ctrl+V (Cmd+V on macOS): the page sees only what is pasted.";
         }
         VNE_LOG_INFO << "The window title shows the text. ESC quits.";

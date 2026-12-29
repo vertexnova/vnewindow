@@ -197,12 +197,12 @@ endif()
 # =============================================================================
 # Web (Emscripten)
 # =============================================================================
-if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten" AND VNE_XWIN_ENABLE_WASM)
-    set(_vnexwin_has_WASM 1)
+if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten" AND VNE_XWIN_ENABLE_WEB)
+    set(_vnexwin_has_WEB 1)
     target_sources(vnexwin PRIVATE
-        platform/wasm/wasm_window.cpp
-        platform/wasm/wasm_map_key.cpp
-        platform/wasm/wasm_platform.cpp
+        platform/web/web_window.cpp
+        platform/web/web_map_key.cpp
+        platform/web/web_platform.cpp
     )
     if(TARGET emhtml5)
         target_link_libraries(vnexwin PUBLIC emhtml5)
@@ -234,7 +234,7 @@ if(VNE_XWIN_ENABLE_NULL)
     set(_vnexwin_has_NULL 1)
 endif()
 foreach(_vnexwin_feature IN ITEMS
-        NULL WIN32 COCOA UIKIT X11 XRANDR X11_XCB XSYNC WAYLAND WAYLAND_CURSOR WASM ANDROID)
+        NULL WIN32 COCOA UIKIT X11 XRANDR X11_XCB XSYNC WAYLAND WAYLAND_CURSOR WEB ANDROID)
     if(NOT _vnexwin_has_${_vnexwin_feature})
         set(_vnexwin_has_${_vnexwin_feature} 0)
     endif()

@@ -19,7 +19,7 @@ entry point for the target platform:
 | visionOS | Same `common/platform/uikit/` sources; only `Info.plist.in` differs (`uikit/ios/`, `uikit/visionos/`) |
 | Linux | `common/platform/desktop/main.cpp` (X11 or Wayland) |
 | Windows | `common/platform/desktop/main.cpp` (Win32) |
-| Web | `common/platform/wasm/main.cpp` (driven by the browser) |
+| Web | `common/platform/web/main.cpp` (driven by the browser) |
 
 The shared `ExampleRunner` (`common/example_runner.h`) manages window creation,
 the event loop, and lifecycle. Example source files only implement `IExample`

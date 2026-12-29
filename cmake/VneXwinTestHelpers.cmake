@@ -58,7 +58,7 @@ include(GoogleTest)
 # The other executables run under Node.js, which has no page, so the web backend needs a browser.
 function(vne_xwin_add_browser_test target)
     set(VNE_XWIN_TEST_BROWSER "" CACHE STRING
-        "Chrome or Chromium executable that runs vnexwin_wasm_tests (empty = build it only)")
+        "Chrome or Chromium executable that runs vnexwin_web_tests (empty = build it only)")
     target_link_options(${target} PRIVATE
         "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/web/report_to_runner.js\"" -sEXIT_RUNTIME=1)
     set_target_properties(${target} PROPERTIES
@@ -73,7 +73,7 @@ function(vne_xwin_add_browser_test target)
         add_test(NAME ${target}
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/web/run_in_browser.py
                 ${VNE_XWIN_TEST_BROWSER} $<TARGET_FILE:${target}>)
-        set_tests_properties(${target} PROPERTIES LABELS display-wasm TIMEOUT 90)
+        set_tests_properties(${target} PROPERTIES LABELS display-web TIMEOUT 90)
     endif()
 endfunction()
 

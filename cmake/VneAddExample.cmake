@@ -5,7 +5,7 @@
 #
 # vne_add_example(TARGET_NAME SOURCES src1.cpp ...)
 #
-# Adds the platform entry point (desktop/main.cpp, wasm/main.cpp or the
+# Adds the platform entry point (desktop/main.cpp, web/main.cpp or the
 # uikit/ delegates) for the target platform, so example sources hold no
 # platform code. Links vne::xwin, vne::logging, vne::events, and the
 # shared vne_example_common runtime automatically.
@@ -78,9 +78,9 @@ function(vne_add_example TARGET_NAME)
     elseif(VNE_TARGET_PLATFORM STREQUAL "Web")
         add_executable(${TARGET_NAME}
             ${_ARG_SOURCES}
-            "${_VNE_EXAMPLE_PLAT_DIR}/wasm/main.cpp"
+            "${_VNE_EXAMPLE_PLAT_DIR}/web/main.cpp"
         )
-        set(_HTML_TEMPLATE "${_VNE_EXAMPLE_PLAT_DIR}/wasm/template.html")
+        set(_HTML_TEMPLATE "${_VNE_EXAMPLE_PLAT_DIR}/web/template.html")
         target_link_options(${TARGET_NAME} PRIVATE
             # Use our custom HTML shell (Emscripten replaces {{{ SCRIPT }}})
             "SHELL:--shell-file=${_HTML_TEMPLATE}"

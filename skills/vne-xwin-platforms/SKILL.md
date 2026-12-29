@@ -2,7 +2,7 @@
 name: vne-xwin-platforms
 description: >
   Conventions for vnewindow platform backends (Win32, Cocoa, X11, Wayland,
-  UIKit, Android, WASM, null), native handles, and thread rules. Use this skill
+  UIKit, Android, web, null), native handles, and thread rules. Use this skill
   when editing src/vertexnova/xwin/platform/, public window APIs, or
   NativeWindowHandle.
 ---
@@ -27,7 +27,7 @@ nothing.
 | `.../platform/linux/wayland/` | Wayland xdg-shell (optional) |
 | `.../platform/uikit/` | iOS / visionOS UIKit (`.mm`) |
 | `.../platform/android/` | `ANativeWindow` |
-| `.../platform/wasm/` | Emscripten canvas |
+| `.../platform/web/` | Emscripten canvas |
 | `examples/` | Cross-platform `IExample` programs |
 
 The backend options (`VNE_XWIN_ENABLE_*`) are in `cmake/VneXwinOptions.cmake`. Packages, sources and

@@ -18,17 +18,17 @@
 
 namespace vne::xwin {
 
-class WasmPlatform;
+class WebPlatform;
 class WindowController;
 
 /**
  * @brief One canvas. The first window uses the page's `#canvas`; with a `window.VneShell`, the
  * shell creates a panel and a canvas for each window and decides where they sit.
  */
-class WasmNativeWindow final : public INativeWindow {
+class WebNativeWindow final : public INativeWindow {
    public:
-    WasmNativeWindow(WindowController& controller, WasmPlatform& platform) noexcept;
-    ~WasmNativeWindow() override;
+    WebNativeWindow(WindowController& controller, WebPlatform& platform) noexcept;
+    ~WebNativeWindow() override;
 
     [[nodiscard]] bool create(const WindowDescriptor& descriptor, std::string& error) override;
     void destroy() override;
@@ -49,7 +49,7 @@ class WasmNativeWindow final : public INativeWindow {
 
     [[nodiscard]] NativeWindowHandle nativeHandle() const override;
 
-    // Used by WasmPlatform and the shell
+    // Used by WebPlatform and the shell
     [[nodiscard]] WindowController& controller() const noexcept { return controller_; }
     [[nodiscard]] bool isPrimary() const noexcept { return is_primary_; }
     void focusElement() const;
@@ -67,7 +67,7 @@ class WasmNativeWindow final : public INativeWindow {
     void setCallbacks(bool enabled);
 
     WindowController& controller_;
-    WasmPlatform& platform_;
+    WebPlatform& platform_;
     int shell_id_ = 0;
     std::string selector_;
     bool is_created_ = false;
