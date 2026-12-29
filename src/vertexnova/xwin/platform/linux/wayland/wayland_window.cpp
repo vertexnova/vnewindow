@@ -53,6 +53,9 @@ struct WaylandWindowListeners {
         self(data).updateScale();
     }
 
+    static void pointerLocked(void* data, zwp_locked_pointer_v1*) { self(data).controller_.notifyPointerLock(true); }
+    static void pointerUnlocked(void* data, zwp_locked_pointer_v1*) { self(data).controller_.notifyPointerLock(false); }
+
     static void configure(void* data, xdg_surface*, uint32_t serial) { self(data).applyConfigure(serial); }
 
     static void toplevelConfigure(void* data, xdg_toplevel*, int32_t width, int32_t height, wl_array* states) {
@@ -93,6 +96,7 @@ struct WaylandWindowListeners {
         listener.leave = surfaceLeave;
         return listener;
     }();
+    static inline const zwp_locked_pointer_v1_listener s_pointer_lock_listener = {pointerLocked, pointerUnlocked};
     static inline const xdg_surface_listener s_xdg_surface_listener = [] {
         xdg_surface_listener listener{};
         listener.configure = configure;
@@ -212,10 +216,8 @@ void WaylandNativeWindow::destroy() {
         return;
     }
     platform_.removeWindow(surface_);
-    if (confinement_) {
-        zwp_confined_pointer_v1_destroy(confinement_);
-        confinement_ = nullptr;
-    }
+    is_pointer_disabled_ = false;
+    updatePointerLock();
     if (toplevel_) {
         xdg_toplevel_destroy(toplevel_);
         toplevel_ = nullptr;
@@ -359,16 +361,26 @@ void WaylandNativeWindow::setAlwaysOnTop(bool /*enabled*/) {
     // No protocol for it (WindowCapabilities::always_on_top).
 }
 
+void WaylandNativeWindow::updatePointerLock() {
+    if (pointer_lock_) {
+        zwp_locked_pointer_v1_destroy(pointer_lock_);
+        pointer_lock_ = nullptr;
+        controller_.notifyPointerLock(false);
+    }
+    if (is_pointer_disabled_) {
+        pointer_lock_ = platform_.lockPointer(surface_);
+        if (pointer_lock_) {
+            zwp_locked_pointer_v1_add_listener(pointer_lock_, &WaylandWindowListeners::s_pointer_lock_listener, this);
+        }
+    }
+}
+
 void WaylandNativeWindow::setCursor(WindowCursor cursor) {
     if (!surface_) {
         return;
     }
-    if (cursor == WindowCursor::eDisabled && !confinement_) {
-        confinement_ = platform_.confinePointer(surface_);
-    } else if (cursor != WindowCursor::eDisabled && confinement_) {
-        zwp_confined_pointer_v1_destroy(confinement_);
-        confinement_ = nullptr;
-    }
+    is_pointer_disabled_ = cursor == WindowCursor::eDisabled;
+    updatePointerLock();
     platform_.applyCursor(*this);  // the controller already holds the new cursor
     flush();
 }

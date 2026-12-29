@@ -274,6 +274,9 @@ void X11Platform::pumpEvents() {
             }
         }
     }
+    for (const auto& [id, window] : windows_) {
+        window->centerPointer();
+    }
 }
 
 void X11Platform::focusWindow(INativeWindow& window) {

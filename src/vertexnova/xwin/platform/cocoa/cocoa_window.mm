@@ -145,14 +145,11 @@ CGFloat primaryScreenHeight() {
     }
     vne::xwin::WindowController& controller = self.xwin->controller();
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    double x = 0.0;
-    double y = 0.0;
-    self.xwin->pointer(point.x, point.y, 0.0, 0.0, x, y);
     controller.dispatchMouseButton(
         controller.mapButton(vne::xwin::packCocoaNativeMouse(static_cast<uint16_t>(event.buttonNumber))),
         pressed,
-        x,
-        y,
+        point.x,
+        point.y,
         modifiersOf(*self.xwin, event));
 }
 
@@ -180,10 +177,7 @@ CGFloat primaryScreenHeight() {
         return;
     }
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    double x = 0.0;
-    double y = 0.0;
-    self.xwin->pointer(point.x, point.y, event.deltaX, event.deltaY, x, y);
-    self.xwin->controller().dispatchMouseMove(x, y, modifiersOf(*self.xwin, event));
+    self.xwin->pointerMoved(point.x, point.y, event.deltaX, event.deltaY, modifiersOf(*self.xwin, event));
 }
 - (void)mouseDragged:(NSEvent*)event {
     [self mouseMoved:event];
@@ -489,17 +483,14 @@ void CocoaNativeWindow::fullscreenFailed() {
     reportGeometry();
 }
 
-void CocoaNativeWindow::pointer(double x, double y, double delta_x, double delta_y, double& out_x, double& out_y) {
-    if (is_pointer_locked_) {
-        const WindowSize size = controller_.size();
-        pointer_x_ = std::clamp(pointer_x_ + delta_x, 0.0, std::max(0.0, size.width - 1.0));
-        pointer_y_ = std::clamp(pointer_y_ + delta_y, 0.0, std::max(0.0, size.height - 1.0));
+void CocoaNativeWindow::pointerMoved(double x, double y, double delta_x, double delta_y, uint8_t modifiers) {
+    if (!is_pointer_locked_) {
+        controller_.dispatchMouseMove(x, y, modifiers);
+    } else if (should_skip_delta_) {
+        should_skip_delta_ = false;
     } else {
-        pointer_x_ = x;
-        pointer_y_ = y;
+        controller_.dispatchMouseDelta(delta_x, delta_y, modifiers);
     }
-    out_x = pointer_x_;
-    out_y = pointer_y_;
 }
 
 void CocoaNativeWindow::reassertInputRouting() {
@@ -760,13 +751,24 @@ void CocoaNativeWindow::updateCursorAssociation() {
         return;
     }
     is_pointer_locked_ = lock;
+    should_skip_delta_ = false;
     if (lock && ns_window_ != nullptr) {
-        // Held in the middle of the window, where the invisible cursor applies.
+        // It has to be over the window, where the invisible cursor applies.
         NSWindow* window = windowOf(ns_window_);
         const NSRect content = [window contentRectForFrameRect:window.frame];
-        CGWarpMouseCursorPosition(CGPointMake(NSMidX(content), primaryScreenHeight() - NSMidY(content)));
+        const NSPoint pointer = NSEvent.mouseLocation;
+        if (!NSPointInRect(pointer, content)) {
+            saved_pointer_ = {pointer.x, primaryScreenHeight() - pointer.y};
+            should_restore_pointer_ = true;
+            should_skip_delta_ = true;
+            CGWarpMouseCursorPosition(CGPointMake(NSMidX(content), primaryScreenHeight() - NSMidY(content)));
+        }
+    } else if (should_restore_pointer_) {
+        should_restore_pointer_ = false;
+        CGWarpMouseCursorPosition(CGPointMake(saved_pointer_[0], saved_pointer_[1]));
     }
     CGAssociateMouseAndMouseCursorPosition(!lock);
+    controller_.notifyPointerLock(lock);
 }
 
 void CocoaNativeWindow::minimize() {

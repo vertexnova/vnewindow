@@ -269,6 +269,8 @@ jobs:
               fi
               export VNE_XWIN_REQUIRE_BACKENDS=x11,wayland
             fi
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            export VNE_XWIN_REQUIRE_BACKENDS=win32
           fi
           "${RUNNER[@]}" ctest \
             --output-on-failure \

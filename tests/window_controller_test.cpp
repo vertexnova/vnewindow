@@ -289,6 +289,71 @@ TEST_F(WindowControllerTest, EveryWayOfClosingReleasesHeldInput) {
     }
 }
 
+TEST_F(WindowControllerTest, HeldPointerCountsMovementPastEveryEdge) {
+    ASSERT_NO_FATAL_FAILURE(open());  // 100 x 50
+    controller().dispatchMouseMove(90.0, 40.0, 0);
+    controller().notifyPointerLock(true);
+
+    controller().dispatchMouseDelta(500.0, 300.0, 0);
+    controller().dispatchMouseDelta(-2000.5, -1000.25, 0);
+    controller().dispatchMouseDelta(0.0, 0.0, 0);
+
+    const auto& events = recorder_.events();
+    ASSERT_EQ(events.size(), 3U);
+    EXPECT_DOUBLE_EQ(events[1].x, 590.0);
+    EXPECT_DOUBLE_EQ(events[1].y, 340.0);
+    EXPECT_DOUBLE_EQ(events[2].x, -1410.5);
+    EXPECT_DOUBLE_EQ(events[2].y, -660.25);
+}
+
+TEST_F(WindowControllerTest, HeldPointerIgnoresPositionsFromTheWindowSystem) {
+    ASSERT_NO_FATAL_FAILURE(open());
+    controller().notifyPointerLock(true);
+    controller().dispatchMouseDelta(300.0, 200.0, 0);
+    recorder_.clear();
+
+    controller().dispatchMouseMove(5.0, 6.0, 0);
+    controller().dispatchMouseButton(MouseButton::eLeft, true, 5.0, 6.0, 0);
+    controller().dispatchMouseButton(MouseButton::eLeft, false, 5.0, 6.0, 0);
+    controller().dispatchScroll(0.0F, 1.0F, 5.0, 6.0, 0);
+
+    const auto& events = recorder_.events();
+    ASSERT_EQ(events.size(), 3U);
+    EXPECT_EQ(events[0].type, EventType::eMouseButtonPressed);
+    for (const RecordedEvent& event : events) {
+        EXPECT_DOUBLE_EQ(event.x, 300.0);
+        EXPECT_DOUBLE_EQ(event.y, 200.0);
+    }
+}
+
+TEST_F(WindowControllerTest, FreePointerReportsPositionsAndNoMovement) {
+    ASSERT_NO_FATAL_FAILURE(open());
+    controller().dispatchMouseDelta(10.0, 10.0, 0);
+    EXPECT_TRUE(recorder_.events().empty());
+
+    controller().notifyPointerLock(true);
+    controller().dispatchMouseDelta(300.0, 200.0, 0);
+    controller().notifyPointerLock(false);
+    recorder_.clear();
+    controller().dispatchMouseMove(5.0, 6.0, 0);
+
+    ASSERT_EQ(recorder_.events().size(), 1U);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].x, 5.0);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].y, 6.0);
+}
+
+TEST_F(WindowControllerTest, ClosedWindowCannotHoldThePointer) {
+    ASSERT_NO_FATAL_FAILURE(open());
+    controller().notifyPointerLock(true);
+    controller().requestClose();
+    recorder_.clear();
+
+    controller().notifyPointerLock(true);
+    controller().dispatchMouseDelta(1.0, 1.0, 0);
+
+    EXPECT_TRUE(recorder_.events().empty());
+}
+
 TEST_F(WindowControllerTest, ControlCharactersAreNotText) {
     ASSERT_NO_FATAL_FAILURE(open());
 

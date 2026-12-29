@@ -56,8 +56,8 @@ class CocoaNativeWindow final : public INativeWindow {
     void fullscreenChanged(bool fullscreen);
     /** @brief AppKit gave up on a transition; the window stays in the mode it was in. */
     void fullscreenFailed();
-    /** @brief Where the pointer is, in view coordinates; a disabled pointer only reports movement. */
-    void pointer(double x, double y, double delta_x, double delta_y, double& out_x, double& out_y);
+    /** @brief Reports a move: the position in view coordinates, or the movement while the pointer is held. */
+    void pointerMoved(double x, double y, double delta_x, double delta_y, uint8_t modifiers);
     /** @brief Re-points the first responder at our view after AppKit rebuilds or reparents it. */
     void reassertInputRouting();
 
@@ -75,8 +75,10 @@ class CocoaNativeWindow final : public INativeWindow {
     bool should_focus_on_show_ = true;
     bool is_key_ = false;
     bool is_pointer_locked_ = false;
-    double pointer_x_ = 0.0;
-    double pointer_y_ = 0.0;
+    /** The move event after a warp also counts the jump, which is not movement of the mouse. */
+    bool should_skip_delta_ = false;
+    bool should_restore_pointer_ = false;
+    std::array<double, 2> saved_pointer_{};  ///< In Quartz screen coordinates
     /** Borderless: the frame to go back to is saved. */
     bool is_covering_ = false;
     uint64_t saved_style_ = 0;

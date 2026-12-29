@@ -133,6 +133,7 @@ void WindowController::markDestroyed() {
     is_open_.store(false, std::memory_order_release);
     is_destroyed_ = true;
     is_visible_ = false;
+    is_pointer_locked_ = false;
     const std::lock_guard<std::mutex> lock(handle_mutex_);
     handle_ = NativeWindowHandle{};
     handle_.api = api_;
@@ -355,6 +356,7 @@ void WindowController::requestClose() {
     }
     releaseHeldInput();
     restoreCursor();
+    is_pointer_locked_ = false;
     is_open_.store(false, std::memory_order_release);
     events_.windowClose();
     if (native_ && !is_destroyed_ && capabilities_.hide) {
@@ -433,14 +435,16 @@ void WindowController::dispatchMouseButton(
     if (!isOpen() || index >= held_buttons_.size()) {
         return;
     }
-    mouse_x_ = x;
-    mouse_y_ = y;
+    if (!is_pointer_locked_) {
+        mouse_x_ = x;
+        mouse_y_ = y;
+    }
     held_buttons_.set(index, pressed);
-    events_.mouseButton(button, pressed, x, y, modifiers);
+    events_.mouseButton(button, pressed, mouse_x_, mouse_y_, modifiers);
 }
 
 void WindowController::dispatchMouseMove(double x, double y, uint8_t modifiers) {
-    if (!isOpen()) {
+    if (!isOpen() || is_pointer_locked_) {
         return;
     }
     mouse_x_ = x;
@@ -448,10 +452,24 @@ void WindowController::dispatchMouseMove(double x, double y, uint8_t modifiers) 
     events_.mouseMove(x, y, modifiers);
 }
 
-void WindowController::dispatchScroll(float x_offset, float y_offset, double x, double y, uint8_t modifiers) {
-    if (isOpen() && (x_offset != 0.0F || y_offset != 0.0F)) {
-        events_.mouseScroll(x_offset, y_offset, x, y, modifiers);
+void WindowController::dispatchMouseDelta(double delta_x, double delta_y, uint8_t modifiers) {
+    if (!isOpen() || !is_pointer_locked_ || (delta_x == 0.0 && delta_y == 0.0)) {
+        return;
     }
+    mouse_x_ += delta_x;
+    mouse_y_ += delta_y;
+    events_.mouseMove(mouse_x_, mouse_y_, modifiers);
+}
+
+void WindowController::dispatchScroll(float x_offset, float y_offset, double x, double y, uint8_t modifiers) {
+    if (!isOpen() || (x_offset == 0.0F && y_offset == 0.0F)) {
+        return;
+    }
+    if (is_pointer_locked_) {
+        x = mouse_x_;
+        y = mouse_y_;
+    }
+    events_.mouseScroll(x_offset, y_offset, x, y, modifiers);
 }
 
 void WindowController::dispatchTouch(uint32_t touch_id, double x, double y, TouchPhase phase, uint8_t modifiers) {

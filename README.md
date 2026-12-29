@@ -285,6 +285,7 @@ const vne::xwin::WindowSize pixels = window->getFramebufferSize();  // the swapc
 | [13_gl_transparent](examples/13_gl_transparent/example.cpp) | Transparent window |
 | [14_gl_render_thread](examples/14_gl_render_thread/example.cpp) | Rendering on another thread |
 | [15_gl_resize_canvas](examples/15_gl_resize_canvas/example.cpp) | Continuous resizing |
+| [16_gl_mouse_look](examples/16_gl_mouse_look/example.cpp) | Mouse-look with a disabled cursor |
 
 Building, keys and a manual test checklist are in [examples/README.md](examples/README.md).
 

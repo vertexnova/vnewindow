@@ -149,6 +149,15 @@ class WindowController final {
     void dispatchText(const char* utf8_text);
     void dispatchMouseButton(vne::events::MouseButton button, bool pressed, double x, double y, uint8_t modifiers);
     void dispatchMouseMove(double x, double y, uint8_t modifiers);
+    /**
+     * @brief The backend holds the pointer still for WindowCursor::eDisabled, or lets it go.
+     *
+     * While it is held, dispatchMouseMove() is ignored, and buttons and scrolling are reported at the
+     * position that dispatchMouseDelta() has counted.
+     */
+    void notifyPointerLock(bool locked) noexcept { is_pointer_locked_ = locked && isOpen(); }
+    /** @brief Movement of a held pointer. It adds to the position without limits; ignored when not held. */
+    void dispatchMouseDelta(double delta_x, double delta_y, uint8_t modifiers);
     /** @brief In wheel notches: positive y is wheel up, positive x is wheel left (as GLFW and Dear ImGui). */
     void dispatchScroll(float x_offset, float y_offset, double x, double y, uint8_t modifiers);
     void dispatchTouch(uint32_t touch_id, double x, double y, TouchPhase phase, uint8_t modifiers);
@@ -203,6 +212,7 @@ class WindowController final {
     std::bitset<kMouseButtonCount> held_buttons_;
     double mouse_x_ = 0.0;
     double mouse_y_ = 0.0;
+    bool is_pointer_locked_ = false;
 
     EventEmitter events_;
     // Declared last so it is destroyed first: destroying it may still report to this object.

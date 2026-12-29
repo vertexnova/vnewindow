@@ -98,6 +98,13 @@ class X11NativeWindowTest : public NativeBackendTest {
         }
         return found;
     }
+    static XEvent motion(int x, int y) {
+        XEvent event{};
+        event.xmotion.type = MotionNotify;
+        event.xmotion.x = x;
+        event.xmotion.y = y;
+        return event;
+    }
     static XEvent button(int type, unsigned int number) {
         XEvent event{};
         event.xbutton.type = type;
@@ -208,6 +215,37 @@ TEST_F(X11NativeWindowTest, FocusLossReleasesHeldKeys) {
                            EventType::eKeyPressed,
                            EventType::eKeyReleased,
                            EventType::eWindowFocus}));
+}
+
+TEST_F(X11NativeWindowTest, DisabledPointerCountsMovementPastTheEdges) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    window_->setCursor(WindowCursor::eDisabled);
+    send(*window_, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    recorder_.clear();
+
+    // In one batch, because the pointer is moved back to the middle after each processEvents().
+    send(*window_, motion(2000, 1000));
+    send(*window_, motion(5000, 4000));
+    send(*window_, motion(-3000, -2000));
+    process();
+
+    const auto& events = recorder_.events();
+    ASSERT_EQ(recorder_.types(), std::vector(3U, EventType::eMouseMoved));
+    EXPECT_DOUBLE_EQ(events[1].x - events[0].x, 3000.0);
+    EXPECT_DOUBLE_EQ(events[1].y - events[0].y, 3000.0);
+    EXPECT_DOUBLE_EQ(events[2].x - events[1].x, -8000.0);
+    EXPECT_DOUBLE_EQ(events[2].y - events[1].y, -6000.0);
+
+    window_->setCursor(WindowCursor::eNormal);
+    recorder_.clear();
+    send(*window_, motion(7, 8));
+    process();
+    ASSERT_FALSE(recorder_.events().empty());
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].x, 7.0);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].y, 8.0);
 }
 
 TEST_F(X11NativeWindowTest, RemovedWindowIsGoneFromTheServer) {

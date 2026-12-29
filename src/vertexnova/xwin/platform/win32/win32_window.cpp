@@ -161,11 +161,11 @@ LRESULT Win32NativeWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lpa
         }
         case WM_SETFOCUS:
             controller_.notifyFocus(true);
-            updateCursorClip();
+            updatePointerLock();
             return 0;
         case WM_KILLFOCUS:
-            ClipCursor(nullptr);
             controller_.notifyFocus(false);
+            updatePointerLock();
             return 0;
         case WM_SETCURSOR:
             if (cursor_ != WindowCursor::eNormal && LOWORD(lparam) == HTCLIENT) {
@@ -191,7 +191,7 @@ LRESULT Win32NativeWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lpa
             handleChar(static_cast<wchar_t>(wparam));
             return 0;
         case WM_MOUSEMOVE:
-            controller_.dispatchMouseMove(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam), modifiers());
+            handleMotion(lparam);
             return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
@@ -223,6 +223,17 @@ void Win32NativeWindow::handleKey(UINT message, WPARAM wparam, LPARAM lparam) {
     controller_.dispatchKey(controller_.mapKey(packWin32NativeKey(wparam, static_cast<std::uintptr_t>(lparam))),
                             pressed,
                             modifiers());
+}
+
+void Win32NativeWindow::handleMotion(LPARAM lparam) {
+    const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+    if (!is_pointer_locked_) {
+        controller_.dispatchMouseMove(point.x, point.y, modifiers());
+        return;
+    }
+    const POINT last = last_pointer_;
+    last_pointer_ = point;
+    controller_.dispatchMouseDelta(point.x - last.x, point.y - last.y, modifiers());
 }
 
 void Win32NativeWindow::handleButton(UINT message, WPARAM wparam, LPARAM lparam) {
@@ -310,8 +321,47 @@ void Win32NativeWindow::reportPosition() {
     }
 }
 
+void Win32NativeWindow::updatePointerLock() {
+    const bool lock = cursor_ == WindowCursor::eDisabled && hwnd_ != nullptr && controller_.isFocused();
+    if (lock == is_pointer_locked_) {
+        return;
+    }
+    is_pointer_locked_ = lock;
+    if (lock) {
+        GetCursorPos(&saved_pointer_);
+        last_pointer_ = saved_pointer_;
+        ScreenToClient(hwnd_, &last_pointer_);
+        platform_.setPointerOwner(this);
+        updateCursorClip();
+        centerPointer();
+    } else {
+        ClipCursor(nullptr);
+        SetCursorPos(saved_pointer_.x, saved_pointer_.y);
+        if (platform_.pointerOwner() == this) {
+            platform_.setPointerOwner(nullptr);
+        }
+    }
+    controller_.notifyPointerLock(lock);
+}
+
+void Win32NativeWindow::centerPointer() {
+    RECT client{};
+    if (!is_pointer_locked_ || hwnd_ == nullptr || GetClientRect(hwnd_, &client) == 0) {
+        return;
+    }
+    const POINT center{client.right / 2, client.bottom / 2};
+    if (last_pointer_.x == center.x && last_pointer_.y == center.y) {
+        return;
+    }
+    POINT screen = center;
+    ClientToScreen(hwnd_, &screen);
+    SetCursorPos(screen.x, screen.y);
+    // Windows makes WM_MOUSEMOVE from the position at the time it is read, so the next one counts from here.
+    last_pointer_ = center;
+}
+
 void Win32NativeWindow::updateCursorClip() const {
-    if (cursor_ != WindowCursor::eDisabled || hwnd_ == nullptr || GetFocus() != hwnd_) {
+    if (!is_pointer_locked_ || hwnd_ == nullptr) {
         return;
     }
     RECT client{};
@@ -369,6 +419,8 @@ bool Win32NativeWindow::create(const WindowDescriptor& descriptor, std::string& 
 }
 
 void Win32NativeWindow::destroy() {
+    cursor_ = WindowCursor::eNormal;
+    updatePointerLock();
     if (hwnd_ != nullptr) {
         // Detach first: messages sent during destruction must not reach the controller again.
         const HWND window = hwnd_;
@@ -532,11 +584,7 @@ void Win32NativeWindow::setAlwaysOnTop(bool enabled) {
 
 void Win32NativeWindow::setCursor(WindowCursor cursor) {
     cursor_ = cursor;
-    if (cursor == WindowCursor::eDisabled) {
-        updateCursorClip();
-    } else {
-        ClipCursor(nullptr);
-    }
+    updatePointerLock();
     // WM_SETCURSOR only arrives when the pointer moves; apply it now if the pointer is here.
     POINT point{};
     if (GetCursorPos(&point) != 0 && WindowFromPoint(point) == hwnd_) {

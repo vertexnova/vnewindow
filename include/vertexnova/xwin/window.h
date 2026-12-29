@@ -38,7 +38,10 @@ class WindowController;
  * notches: positive y is wheel up, positive x is wheel left, as in GLFW and Dear ImGui.
  *
  * **Input.** A press of a held key is a repeat. When the window loses focus, held keys and mouse
- * buttons are released, so polling through vne::events::Input never sticks.
+ * buttons are released, so polling through vne::events::Input never sticks. With
+ * WindowCursor::eDisabled the mouse position counts movement without limits: turn a camera by the
+ * difference between two positions, and start over from the next position when the cursor mode or
+ * the focus changes. In a browser this starts after the user's next click.
  *
  * **Lifetime.** When the user closes the window, one eWindowClose event is queued, isOpen()
  * becomes false and the window is hidden. The native handle stays valid so the renderer can be

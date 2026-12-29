@@ -52,6 +52,8 @@ class Win32NativeWindow final : public INativeWindow {
     // Used by Win32Platform
     static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     void activate();
+    /** Moves a held pointer back to the middle of the window, so that it never reaches an edge. */
+    void centerPointer();
 
    private:
     LRESULT handleMessage(UINT message, WPARAM wparam, LPARAM lparam);
@@ -62,6 +64,9 @@ class Win32NativeWindow final : public INativeWindow {
     void handleSize(WPARAM kind);
     void reportGeometry();
     void reportPosition();
+    void handleMotion(LPARAM lparam);
+    /** Holds the pointer for WindowCursor::eDisabled while the window has the keyboard. */
+    void updatePointerLock();
     void updateCursorClip() const;
     [[nodiscard]] uint8_t modifiers() const;
     [[nodiscard]] DWORD style() const noexcept;
@@ -78,6 +83,9 @@ class Win32NativeWindow final : public INativeWindow {
     HICON icon_ = nullptr;  ///< WM_SETICON does not copy, so the window owns it while in use
     WindowLimits limits_{};
     WindowCursor cursor_ = WindowCursor::eNormal;
+    bool is_pointer_locked_ = false;
+    POINT saved_pointer_{};  ///< Screen position the pointer goes back to when it is let go
+    POINT last_pointer_{};   ///< Client position that movement is counted from while the pointer is held
     /** Fullscreen or borderless: the window covers a monitor and its frame is saved. */
     bool is_covering_ = false;
     DWORD saved_style_ = 0;

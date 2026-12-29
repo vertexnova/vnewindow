@@ -81,8 +81,6 @@ class WebNativeWindow final : public INativeWindow {
     uint32_t windowed_width_ = 0;  ///< Size to return to from fullscreen
     uint32_t windowed_height_ = 0;
     float pixel_ratio_ = 0.0F;
-    double pointer_x_ = 0.0;
-    double pointer_y_ = 0.0;
 };
 
 }  // namespace vne::xwin

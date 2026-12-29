@@ -64,6 +64,17 @@ TEST_F(WaylandNativeWindowTest, FramebufferIsTheSizeTimesTheScale) {
     EXPECT_EQ(recorder.events()[0].type, vne::events::EventType::eWindowResize);
 }
 
+TEST_F(WaylandNativeWindowTest, DisablingAndFreeingThePointerIsAccepted) {
+    // Two locks on one surface, or a lock left on a destroyed one, would be protocol errors.
+    window_->setCursor(WindowCursor::eDisabled);
+    expectAccepted();
+    window_->setCursor(WindowCursor::eHidden);
+    window_->setCursor(WindowCursor::eDisabled);
+    expectAccepted();
+    window_->close();
+    ASSERT_GE(wl_display_roundtrip(display_), 0) << "the compositor ended the connection";
+}
+
 TEST_F(WaylandNativeWindowTest, MaximumBelowTheMinimumIsNotAProtocolError) {
     WindowLimits limits;
     limits.min_size = {200U, 200U};

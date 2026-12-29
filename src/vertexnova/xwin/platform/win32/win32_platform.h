@@ -22,6 +22,8 @@
 
 namespace vne::xwin {
 
+class Win32NativeWindow;
+
 /**
  * @brief The thread's Win32 message queue. Makes the process per-monitor DPI aware, so window
  * sizes, positions and mouse coordinates are all physical pixels.
@@ -51,10 +53,14 @@ class Win32Platform final : public INativePlatform {
     [[nodiscard]] static UINT dpiOf(HWND window) noexcept;
     /** @brief Grows a client rectangle into the window frame around it. */
     static void frameFromClient(RECT& rect, DWORD style, DWORD ex_style, UINT dpi) noexcept;
+    /** @brief The window that holds the pointer, or nullptr; pumpEvents() keeps the pointer centered in it. */
+    void setPointerOwner(Win32NativeWindow* window) noexcept { pointer_owner_ = window; }
+    [[nodiscard]] Win32NativeWindow* pointerOwner() const noexcept { return pointer_owner_; }
 
    private:
     /** Hidden; owns the clipboard so that it survives the application's windows. */
     HWND helper_ = nullptr;
+    Win32NativeWindow* pointer_owner_ = nullptr;
     bool is_class_registered_ = false;
 };
 

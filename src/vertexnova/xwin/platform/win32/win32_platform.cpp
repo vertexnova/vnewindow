@@ -99,6 +99,9 @@ void Win32Platform::pumpEvents() {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    if (pointer_owner_ != nullptr) {
+        pointer_owner_->centerPointer();
+    }
 }
 
 // -------------------------------------------------------------------------------------------------
