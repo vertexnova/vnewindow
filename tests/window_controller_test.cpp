@@ -405,7 +405,7 @@ TEST_F(WindowControllerTest, SameModeIsResentOnlyForAChosenMonitor) {
 
 struct CapabilityCase {
     const char* name;
-    bool WindowCapabilities::* capability;
+    bool WindowCapabilities::*capability;
     std::function<void(Window&)> command;
     const char* native_call;
 };
