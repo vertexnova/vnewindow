@@ -367,7 +367,7 @@ void WaylandNativeWindow::updatePointerLock() {
         pointer_lock_ = nullptr;
         controller_.notifyPointerLock(false);
     }
-    if (is_pointer_disabled_) {
+    if (is_pointer_disabled_ && controller_.isFocused()) {
         pointer_lock_ = platform_.lockPointer(surface_);
         if (pointer_lock_) {
             zwp_locked_pointer_v1_add_listener(pointer_lock_, &WaylandWindowListeners::s_pointer_lock_listener, this);

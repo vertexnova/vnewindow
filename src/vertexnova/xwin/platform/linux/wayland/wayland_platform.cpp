@@ -214,6 +214,7 @@ struct WaylandPlatformListeners {
         platform.keyboard_focus_ = surface;
         if (WaylandNativeWindow* window = platform.windowFor(surface)) {
             window->controller().notifyFocus(true);
+            window->updatePointerLock();
         }
     }
     static void keyboardLeave(void* data, wl_keyboard*, uint32_t, wl_surface* surface) {
@@ -221,6 +222,7 @@ struct WaylandPlatformListeners {
         platform.keyboard_focus_ = nullptr;
         if (WaylandNativeWindow* window = platform.windowFor(surface)) {
             window->controller().notifyFocus(false);
+            window->updatePointerLock();
         }
     }
     static void key(void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key_code, uint32_t state) {

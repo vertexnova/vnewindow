@@ -61,7 +61,8 @@ class WaylandNativeWindow final : public INativeWindow {
     [[nodiscard]] wl_surface* surface() const noexcept { return surface_; }
     void updateScale();
     void outputRemoved(wl_output* output);
-    /** Makes the lock for WindowCursor::eDisabled anew, or drops it; the compositor decides when it holds. */
+    /** Makes the lock for WindowCursor::eDisabled anew while the window has the keyboard, or drops it. The compositor
+     *  decides when it holds. */
     void updatePointerLock();
 
    private:

@@ -288,6 +288,59 @@ TEST_F(X11NativeWindowTest, DisabledPointerIsGrabbedUntilTheCursorIsNormal) {
     EXPECT_TRUE(otherClientCanGrabPointer());
 }
 
+TEST_F(X11NativeWindowTest, FreedPointerReturnsToItsPlaceOutsideTheWindow) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    WindowDescriptor descriptor = hiddenWindow();
+    descriptor.visible = true;
+    const auto window = manager_->openWindow(descriptor);
+    ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
+    process();
+    const ::Window root = XDefaultRootWindow(display_);
+    XWarpPointer(display_, None, root, 0, 0, 0, 0, 500, 400);
+
+    window->setCursor(WindowCursor::eDisabled);
+    send(*window, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    window->setCursor(WindowCursor::eNormal);
+
+    ::Window unused = 0;
+    int x = 0;
+    int y = 0;
+    int window_x = 0;
+    int window_y = 0;
+    unsigned int mask = 0;
+    XQueryPointer(display_, root, &unused, &unused, &x, &y, &window_x, &window_y, &mask);
+    EXPECT_EQ(x, 500);
+    EXPECT_EQ(y, 400);
+}
+
+TEST_F(X11NativeWindowTest, MovementOntoTheMiddleIsCounted) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    WindowDescriptor descriptor = hiddenWindow();
+    descriptor.visible = true;
+    const auto window = manager_->openWindow(descriptor);
+    ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
+    process();
+    window->setCursor(WindowCursor::eDisabled);
+    send(*window, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    process();  // the event of the move to the middle
+    recorder_.clear();
+
+    const auto middle_x = static_cast<int>(window->getWidth() / 2U);
+    const auto middle_y = static_cast<int>(window->getHeight() / 2U);
+    send(*window, motion(middle_x + 8, middle_y));
+    send(*window, motion(middle_x, middle_y));
+    process();
+
+    ASSERT_EQ(recorder_.types(), std::vector(2U, EventType::eMouseMoved));
+    EXPECT_DOUBLE_EQ(recorder_.events()[1].x - recorder_.events()[0].x, -8.0);
+}
+
 TEST_F(X11NativeWindowTest, RemovedWindowIsGoneFromTheServer) {
     const ::Window id = window_->getNativeHandle().x11_window_id;
     ASSERT_TRUE(serverHas(id));

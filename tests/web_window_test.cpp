@@ -97,6 +97,24 @@ EXPECT_NEAR(events[2].x, 11.0, 1.0);
 EXPECT_NEAR(events[2].y, 22.0, 1.0);
 }
 
+TEST_F(WebNativeWindowTest, WheelAfterTheBrowserFreedThePointerCarriesItsPosition) {
+    window_->setCursor(WindowCursor::eDisabled);
+    // clang-format off
+    EM_ASM({
+        var canvas = document.querySelector('#canvas');
+        Object.defineProperty(document, 'pointerLockElement', ({ configurable: true, get: function() { return canvas; } }));
+        canvas.dispatchEvent(new MouseEvent('mousemove', { movementX: 900, movementY: 700 }));
+        delete document.pointerLockElement;
+        var box = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: Math.floor(box.left) + 11, clientY: Math.floor(box.top) + 22 }));
+    });
+// clang-format on
+
+ASSERT_EQ(recorder_.types(), (std::vector{EventType::eMouseMoved, EventType::eMouseScrolled}));
+EXPECT_NEAR(recorder_.events()[1].x, 11.0, 1.0);
+EXPECT_NEAR(recorder_.events()[1].y, 22.0, 1.0);
+}
+
 TEST_F(WebNativeWindowTest, WheelUpIsPositiveInNotches) {
     // clang-format off
     EM_ASM({

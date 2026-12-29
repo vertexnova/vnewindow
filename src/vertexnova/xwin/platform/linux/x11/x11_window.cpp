@@ -184,7 +184,13 @@ void X11NativeWindow::handleMotion(const XMotionEvent& event) {
         controller_.dispatchMouseMove(event.x, event.y, modifiers);
         return;
     }
-    const bool is_own_warp = event.x == center_pointer_.x && event.y == center_pointer_.y;
+    // The first event the server sent after a move by centerPointer() is that move, unless the pointer was there
+    // already.
+    bool is_own_warp = false;
+    if (is_warp_pending_ && event.serial >= warp_serial_) {
+        is_warp_pending_ = false;
+        is_own_warp = event.x == center_pointer_.x && event.y == center_pointer_.y;
+    }
     const XPoint last = last_pointer_;
     last_pointer_ = {static_cast<short>(event.x), static_cast<short>(event.y)};
     if (!is_own_warp) {
@@ -605,12 +611,14 @@ void X11NativeWindow::updatePointerLock(bool focused) {
         is_pointer_grabbed_ = grabPointer();
         centerPointer();
     } else {
-        if (window_) {
-            XWarpPointer(display, None, window_, 0, 0, 0, 0, saved_pointer_.x, saved_pointer_.y);
-        }
+        is_warp_pending_ = false;
+        // First, because the grab keeps the pointer inside the window and its old place may be outside.
         if (is_pointer_grabbed_) {
             XUngrabPointer(display, CurrentTime);
             is_pointer_grabbed_ = false;
+        }
+        if (window_) {
+            XWarpPointer(display, None, window_, 0, 0, 0, 0, saved_pointer_.x, saved_pointer_.y);
         }
         XFlush(display);
     }
@@ -640,10 +648,12 @@ void X11NativeWindow::centerPointer() {
     }
     const WindowSize size = controller_.size();
     const XPoint center{static_cast<short>(size.width / 2U), static_cast<short>(size.height / 2U)};
-    if (last_pointer_.x == center.x && last_pointer_.y == center.y) {
+    if (is_warp_pending_ || (last_pointer_.x == center.x && last_pointer_.y == center.y)) {
         return;
     }
     center_pointer_ = center;
+    is_warp_pending_ = true;
+    warp_serial_ = XNextRequest(platform_.display());
     XWarpPointer(platform_.display(), None, window_, 0, 0, 0, 0, center.x, center.y);
     XFlush(platform_.display());
 }

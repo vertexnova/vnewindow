@@ -90,9 +90,11 @@ class X11NativeWindow final : public INativeWindow {
     bool is_pointer_disabled_ = false;
     bool is_pointer_locked_ = false;
     bool is_pointer_grabbed_ = false;
-    XPoint saved_pointer_{};   ///< Where the pointer goes back to when it is let go
-    XPoint last_pointer_{};    ///< Position of the last motion event while the pointer is held
-    XPoint center_pointer_{};  ///< Where centerPointer() put it; the motion event of that is not movement
+    XPoint saved_pointer_{};         ///< Where the pointer goes back to when it is let go
+    XPoint last_pointer_{};          ///< Position of the last motion event while the pointer is held
+    XPoint center_pointer_{};        ///< Where centerPointer() put it; the motion event of that is not movement
+    bool is_warp_pending_ = false;   ///< That motion event has not arrived yet
+    unsigned long warp_serial_ = 0;  ///< Request number of the move; events from before it have a lower one
     /** Requested modes; the window manager's answer arrives as a property change. */
     bool is_fullscreen_ = false;
     bool is_maximized_ = false;
