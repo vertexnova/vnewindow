@@ -19,6 +19,7 @@
 #include <memory>
 #include <vector>
 
+#import <TargetConditionals.h>
 #import <UIKit/UIKit.h>
 
 namespace vne::xwin::test {
@@ -75,7 +76,11 @@ TEST_F(UIKitPlatformTest, ReconnectingDoesNotLeaveTheFirstObserversBehind) {
 
 TEST_F(UIKitPlatformTest, ReportsOnePrimaryMonitorTheSizeOfTheScreen) {
     const auto monitors = manager_->getMonitors();
-
+#if defined(TARGET_OS_VISION) && TARGET_OS_VISION
+    // visionOS has no screen to describe.
+    EXPECT_TRUE(monitors.empty());
+    return;
+#endif
     ASSERT_EQ(monitors.size(), 1U);
     EXPECT_TRUE(monitors[0].is_primary);
     EXPECT_EQ(monitors[0].bounds.size.width, static_cast<uint32_t>(UIScreen.mainScreen.bounds.size.width));

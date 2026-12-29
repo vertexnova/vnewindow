@@ -497,7 +497,7 @@ TEST_F(CocoaNativeWindowTest, KeysCarryTheModifiersAndAHeldKeyRepeats) {
             keys.push_back(event.type);
         }
     }
-    EXPECT_EQ(keys, (Types{EventType::eKeyPressed, EventType::eKeyRepeat, EventType::eKeyReleased}));
+    ASSERT_EQ(keys, (Types{EventType::eKeyPressed, EventType::eKeyRepeat, EventType::eKeyReleased}));
     EXPECT_EQ(recorder_.events().front().key, vne::events::KeyCode::eA);
     EXPECT_EQ(recorder_.events().front().modifiers, vne::events::eModShift);
 }

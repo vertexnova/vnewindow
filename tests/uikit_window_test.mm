@@ -55,9 +55,18 @@ bool canPeek(UIView* view) {
     return ok;
 }
 
-/** Lets UIKit and Core Animation finish what they deferred to the next turns of the run loop. */
-void spinRunLoop() {
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+/**
+ * Returns once everything already queued on the main queue has run. A notification observer registered on the main
+ * queue is delivered there, behind this marker, so after it the observers have acted.
+ */
+void drainMainQueue() {
+    __block bool is_reached = false;
+    [NSOperationQueue.mainQueue addOperationWithBlock:^{
+      is_reached = true;
+    }];
+    while (!is_reached) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+    }
 }
 
 class UIKitNativeWindowTest : public NativeBackendTest {
@@ -148,17 +157,25 @@ TEST_F(UIKitNativeWindowTest, RemovedWindowIsHiddenAndLetGoOfItsView) {
     EXPECT_TRUE(view.superview == nil);
 }
 
-TEST_F(UIKitNativeWindowTest, BecomeActiveAfterRemovalIsHarmless) {
+TEST_F(UIKitNativeWindowTest, BecomeActiveTakesTheKeyboardOnlyWhileTheWindowLives) {
     UIView* view = uiViewOf(*window_);
+    [view resignFirstResponder];
+    ASSERT_FALSE(view.isFirstResponder);
+
+    // Positive control: a live view listens, so the notification makes it the first responder again.
+    [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
+    drainMainQueue();
+    EXPECT_TRUE(view.isFirstResponder);
+
     manager_->removeWindow(window_);
     manager_->processEvents();
+    [view resignFirstResponder];
     recorder_.clear();
 
-    // The view listened to this in its lifetime. A kept view must not act on it, and the observer must be gone.
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
-    spinRunLoop();
+    drainMainQueue();
 
-    EXPECT_TRUE(view != nil);
+    EXPECT_FALSE(view.isFirstResponder) << "a removed window still answers to the application";
     EXPECT_TRUE(recorder_.events().empty());
 }
 

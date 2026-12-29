@@ -340,7 +340,8 @@ case $ACTION in
         run_cmake_configure "$BUILD_DIR"
         run_xcode_build "$BUILD_DIR"
         if [ "$WITH_TESTS" = true ] && [ "$TARGET" = "simulator" ]; then
-            ctest -C "$BUILD_TYPE" --output-on-failure  # run_xcode_build left us in the build directory
+            # A subshell, not --test-dir (CMake 3.20): the minimum here is 3.19.
+            (cd "$BUILD_DIR" && ctest -C "$BUILD_TYPE" --output-on-failure)
         fi
         ;;
     *)
