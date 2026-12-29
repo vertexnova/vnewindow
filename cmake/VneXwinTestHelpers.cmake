@@ -19,6 +19,7 @@
 # =============================================================================
 # GoogleTest: deps/external, then a system copy, then a download
 # =============================================================================
+set(INSTALL_GTEST OFF CACHE BOOL "GoogleTest is not part of the installed package" FORCE)
 if(EXISTS "${PROJECT_SOURCE_DIR}/deps/external/googletest/CMakeLists.txt")
     message(STATUS "Using Google Test from deps/external/googletest (v1.17.0)")
     add_subdirectory(${PROJECT_SOURCE_DIR}/deps/external/googletest ${CMAKE_BINARY_DIR}/deps/external/googletest)

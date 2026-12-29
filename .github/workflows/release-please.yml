@@ -79,8 +79,8 @@ jobs:
   # Produces 3 tarballs per release (Release build only):
   #   vnexwin-vX.Y.Z-{platform}.tar.gz
   #
-  # Contents: one library per build in lib/ (static or shared via VNE_XWIN_LIB_TYPE;
-  #           e.g. libvnexwin.so or libvnexwin.a on Unix), include/vertexnova/xwin/
+  # Contents: vnexwin and its dependencies vneevents, vnelogging and vnecommon: the shared libraries,
+  #           include/vertexnova/ and the CMake packages (find_package(VneXwin))
   # --------------------------------------------------------------------
   publish:
     name: "Release / publish (${{ matrix.platform }})"
@@ -145,6 +145,13 @@ jobs:
       - name: Install to staging directory
         shell: bash
         run: cmake --install build/shared/Release --config Release --component vnexwin
+
+      - name: Test the package with a consumer project
+        shell: bash
+        run: |
+          cmake -DPREFIX="${{ github.workspace }}/install" -DWORK_DIR="${{ github.workspace }}/package-test" \
+            -DCONFIG=Release -DC_COMPILER="${{ matrix.c }}" -DCXX_COMPILER="${{ matrix.cpp }}" \
+            -P tests/package/run_package_test.cmake
 
       - name: Package artifact
         shell: bash
