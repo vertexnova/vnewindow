@@ -136,5 +136,30 @@ TEST_F(Win32NativeWindowTest, ResizeSetsTheClientArea) {
     EXPECT_EQ(window_->getSize(), (WindowSize{320U, 200U}));
 }
 
+TEST_F(Win32NativeWindowTest, FocusLossReleasesHeldKeys) {
+    SendMessageW(hwnd_, WM_SETFOCUS, 0, 0);
+    SendMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0);
+    SendMessageW(hwnd_, WM_KILLFOCUS, 0, 0);
+
+    // The release goes out before the focus loss, so that it reaches the window that had the key.
+    EXPECT_EQ(recorder_.types(),
+              (std::vector{EventType::eWindowFocus,
+                           EventType::eKeyPressed,
+                           EventType::eKeyReleased,
+                           EventType::eWindowFocus}));
+}
+
+TEST_F(Win32NativeWindowTest, UserClosedWindowIsDestroyedWhenRemoved) {
+    PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+    manager_->processEvents();
+    EXPECT_FALSE(window_->isOpen());
+    EXPECT_TRUE(IsWindow(hwnd_) != FALSE) << "kept until the application removes it";
+
+    manager_->removeWindow(window_);
+    manager_->processEvents();
+
+    EXPECT_TRUE(IsWindow(hwnd_) == FALSE);
+}
+
 }  // namespace
 }  // namespace vne::xwin::test

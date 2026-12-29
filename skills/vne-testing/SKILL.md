@@ -21,8 +21,11 @@ Executables, listed in `tests/CMakeLists.txt`:
 - `vnexwin_tests` - public API and exported classes, linked against `vnexwin`. No display.
 - `vnexwin_internal_tests` - classes the shared library hides (`WindowController`, `WindowRegistry`).
   Compiles the platform-neutral sources itself. No display.
-- `vnexwin_<backend>_tests` - one per native backend of the build (x11, wayland, win32, cocoa, wasm), CTest
-  label `display-<backend>`. Each has `window_test.cpp` plus the files of that backend.
+- `vnexwin_<backend>_tests` - one per native backend of the build (x11, wayland, win32, cocoa, uikit, wasm), CTest
+  label `display-<backend>`. Each has `window_test.cpp` plus the files of that backend. Cocoa's and UIKit's files are
+  Objective-C++ (`.mm`, ARC).
+- The Android host path (`android_bridge.h`) is built everywhere, so `android_bridge_test.cpp` runs in
+  `vnexwin_tests` on the null backend. Only the reference held on a real `ANativeWindow` needs a device.
 
 Shared helpers live in `tests/common/`: `event_recorder.h`, `fake_platform.h`, `null_backend.h`,
 `native_backend.h`. Do not put unit tests in `examples/common/`.
@@ -42,6 +45,30 @@ Which one to use:
   uses its own name: `input_mapping.cpp` -> `InputMappingTest`.
 - Follow project naming in test code too (PascalCase types, camelCase methods,
   snake_case locals); see [vne-coding-style](../vne-coding-style/SKILL.md).
+
+### Lifetime tests of a backend
+
+The native objects of a window (view, delegate, handler) point back at the C++ window. Test that they stop doing
+so when it goes:
+
+- Keep the native object alive past the window, remove the window, then send it every event. Nothing may be
+  reported. Make the check of the back pointer fatal (`ASSERT_`), so that a regression fails and does not crash.
+- Reach the object through `getNativeHandle()` and the runtime, never through backend headers. Guard each peek with
+  `respondsToSelector:` so that a renamed member fails a test.
+- To prove that objects are freed, open the window inside an `@autoreleasepool` of the test. The test has no run
+  loop, so what AppKit autoreleases outside such a pool stays alive until the process ends.
+- Cover the same for `manager_.reset()` while the application still holds the `Window`.
+- Prove each test can fail: break the backend on purpose (leave out the clearing of the pointer), run, restore.
+
+UIKit (`vnexwin_uikit_tests`) runs in the iOS Simulator: an iOS executable cannot run on the build machine, and a
+UIKit window needs a running application. `tests/uikit/uikit_test_main.mm` is the app (it runs GoogleTest once the
+scene is active and prints `VNE_XWIN_TEST_EXIT=<code>`), and `tests/uikit/run_in_simulator.py` boots a simulator,
+installs the bundle and turns that line into the exit code; no line, for example after a crash, is a failure.
+Configure with `-DVNE_XWIN_TEST_SIMULATOR=auto` (or a simulator name or UDID) to have CTest run them; without it the
+bundles are only built. The other iOS test targets run there too, with `--spawn`. UIKit keeps a window that was on
+screen alive for a while (a plain `UIWindow` too), so test what the backend does to the window, not its deallocation.
+
+Tests that freeze the pointer or change the clipboard skip unless `VNE_XWIN_REQUIRE_BACKENDS` names the backend.
 
 ## 3. Structure
 
