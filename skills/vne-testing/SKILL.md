@@ -24,7 +24,7 @@ Executables, listed in `tests/CMakeLists.txt`:
 - `vnexwin_<backend>_tests` - one per native backend of the build (x11, wayland, win32, cocoa, uikit, web), CTest
   label `display-<backend>`. Each has `window_test.cpp` plus the files of that backend. Cocoa's and UIKit's files are
   Objective-C++ (`.mm`, ARC).
-- The Android host path (`android_bridge.h`) is built everywhere, so `android_bridge_test.cpp` runs in
+- The host path of Android (`window_host.h`) is built everywhere, so `window_host_test.cpp` runs in
   `vnexwin_tests` on the null backend. Only the reference held on a real `ANativeWindow` needs a device.
 
 Shared helpers live in `tests/common/`: `event_recorder.h`, `fake_platform.h`, `null_backend.h`,

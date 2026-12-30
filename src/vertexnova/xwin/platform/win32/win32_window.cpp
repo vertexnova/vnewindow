@@ -15,9 +15,8 @@
 #include "win32_platform.h"
 #include "win32_system_function.h"
 
+#include "common/input_mapping_utils.h"
 #include "common/window_controller.h"
-
-#include "vertexnova/xwin/input_mapping.h"
 
 #include <windowsx.h>
 

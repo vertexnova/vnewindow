@@ -14,10 +14,10 @@
 #include "platform/linux/wayland/wayland_map_key.h"
 #include "platform/linux/wayland/wayland_window.h"
 
+#include "common/input_mapping_utils.h"
 #include "common/window_controller.h"
 
 #include <vertexnova/logging/logging.h>
-#include <vertexnova/xwin/input_mapping.h>
 
 #include <algorithm>
 #include <array>

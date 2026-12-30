@@ -46,6 +46,7 @@
 
 #include "vertexnova/events/events.h"
 #include "vertexnova/xwin/window.h"
+#include "vertexnova/xwin/window_host.h"
 #include "vertexnova/xwin/window_manager.h"
 
 #include <algorithm>
@@ -58,8 +59,6 @@
 #include <thread>
 
 #if defined(__EMSCRIPTEN__)
-#include "vertexnova/xwin/web_canvas_transfer.h"
-
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
 #include <pthread.h>
@@ -228,7 +227,7 @@ class GlRenderThreadExample final : public examples::IExample {
         pthread_attr_init(&attributes);
         // From here on only the worker may draw into the canvas or size it.
         emscripten_pthread_attr_settransferredcanvases(&attributes, window_->getNativeHandle().canvas_id);
-        vne::xwin::markCanvasControlTransferred();
+        vne::xwin::host::markCanvasControlTransferred();
         is_rendering_ =
             pthread_create(&render_thread_, &attributes, &GlRenderThreadExample::renderThreadMain, this) == 0;
         pthread_attr_destroy(&attributes);

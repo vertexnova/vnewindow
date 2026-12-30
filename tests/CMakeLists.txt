@@ -25,7 +25,7 @@ endif()
 # A test file is named after the source file it covers, and its suite after the class.
 #
 #   vnexwin_tests           public API and exported classes, linked against vnexwin. No display. Includes the
-#                           Android bridge, which is built on every platform.
+#                           window_host.h functions, which are built on every platform.
 #   vnexwin_internal_tests  classes the shared library does not export. No display.
 #   vnexwin_<backend>_tests one per native backend of this build (x11, wayland, win32, cocoa, uikit, web).
 #                           CTest label "display-<backend>": ctest -L x11 runs one, ctest -LE display none.
@@ -41,7 +41,6 @@ endif()
 # vnexwin_tests
 #------------------------------------------------------------------------------
 add_executable(vnexwin_tests
-    android_bridge_test.cpp
     event_emitter_test.cpp
     input_mapping_test.cpp
     null_platform_test.cpp
@@ -49,6 +48,7 @@ add_executable(vnexwin_tests
     window_test.cpp
     time_step_test.cpp
     window_factory_test.cpp
+    window_host_test.cpp
     window_manager_test.cpp
 )
 # Tests call vne::events directly; link the same vneevents module vnexwin uses so that the
@@ -64,6 +64,7 @@ vne_xwin_add_tests(vnexwin_tests)
 # No VNE_XWIN_HAS_* is defined here, so WindowFactory offers the null backend only.
 set(_vx_src ${VNE_SRC_DIR}/vertexnova/xwin)
 add_executable(vnexwin_internal_tests
+    input_mapping_utils_test.cpp
     web_map_key_test.cpp
     window_controller_test.cpp
     window_registry_test.cpp

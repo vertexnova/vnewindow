@@ -21,7 +21,7 @@ namespace vne::xwin {
  * @brief The Android activity: one window on the surface the host supplies.
  *
  * The activity owns the event loop, so there is nothing to pump. The host hands input and window
- * callbacks to the Window through vertexnova/xwin/android/android_bridge.h, and application lifecycle
+ * callbacks to the Window through vertexnova/xwin/window_host.h, and application lifecycle
  * through WindowManager::notifyApplicationLifecycle().
  */
 class AndroidPlatform final : public INativePlatform {
