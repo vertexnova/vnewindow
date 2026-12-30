@@ -1,13 +1,13 @@
-# vnewindow Skills
+# vnexwin Skills
 
-Task playbooks for working in vnewindow (`vne::xwin`). Each folder holds a
+Task playbooks for working in vnexwin (`vne::xwin`). Each folder holds a
 self-contained `SKILL.md` (YAML frontmatter plus a short body) that any AI
 coding tool or human can read. They capture conventions already documented in
 `CODING_GUIDELINES.md`, `CONTRIBUTING.md`, `scripts/README.md`, and
 `.github/copilot-instructions.md`, distilled into a checklist to apply while
 working.
 
-These were adapted from the vnegfx skills set. vnewindow is a native windowing
+These were adapted from the vnegfx skills set. vnexwin is a native windowing
 library, not a renderer: there is no GPU shader / `gpu_layout.yaml` pipeline
 here. Do not copy `vne-shader-pipeline` into this repo.
 

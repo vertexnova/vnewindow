@@ -18,4 +18,4 @@
 
 #include "vertexnova/logging/logging.h"
 
-CREATE_VNE_LOGGER_CATEGORY("vnewindow.examples")
+CREATE_VNE_LOGGER_CATEGORY("vnexwin.examples")

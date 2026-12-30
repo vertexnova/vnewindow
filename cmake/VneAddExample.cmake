@@ -47,9 +47,9 @@ function(vne_add_example TARGET_NAME)
             MACOSX_BUNDLE            TRUE
             MACOSX_BUNDLE_INFO_PLIST "${_VNE_EXAMPLE_PLAT_DIR}/uikit/${_plist_dir}/Info.plist.in"
             MACOSX_BUNDLE_GUI_IDENTIFIER
-                "com.vertexnova.vnewindow.${_bundle_name}"
+                "com.vertexnova.vnexwin.${_bundle_name}"
             XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER
-                "com.vertexnova.vnewindow.${_bundle_name}"
+                "com.vertexnova.vnexwin.${_bundle_name}"
             XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "${_device_family}"
         )
         # Objective-C bridging casts (__bridge) exist only in C-style cast syntax.

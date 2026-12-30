@@ -90,7 +90,7 @@ fi
 clean_build() { rm -rf "$BUILD_DIR"; mkdir -p "$BUILD_DIR"; cd "$BUILD_DIR" || exit; }
 ensure_build_dir() { [ ! -d "$BUILD_DIR" ] && mkdir -p "$BUILD_DIR"; cd "$BUILD_DIR" || exit; }
 
-# CMake names the Xcode project after project(), which is vnewindow.
+# CMake names the Xcode project after project(), which is vnexwin.
 find_xcode_project() {
   local projects=()
   shopt -s nullglob

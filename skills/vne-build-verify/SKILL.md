@@ -2,7 +2,7 @@
 name: vne-build-verify
 description: >
   Standard format, build, and test pipeline to run after modifying C++ or
-  Objective-C++ in vnewindow. Use this skill to verify a change before finishing.
+  Objective-C++ in vnexwin. Use this skill to verify a change before finishing.
 ---
 
 # Build and Verify

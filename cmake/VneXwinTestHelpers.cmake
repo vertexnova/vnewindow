@@ -124,8 +124,8 @@ function(vne_xwin_add_tests target)
         target_link_libraries(${target} PRIVATE "-framework Foundation" "-framework UIKit")
         set_target_properties(${target} PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_GUI_IDENTIFIER "com.vertexnova.vnewindow.${_bundle_suffix}"
-            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.vertexnova.vnewindow.${_bundle_suffix}"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.vertexnova.vnexwin.${_bundle_suffix}"
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.vertexnova.vnexwin.${_bundle_suffix}"
         )
         if(ARG_CUSTOM_MAIN)
             set_target_properties(${target} PROPERTIES

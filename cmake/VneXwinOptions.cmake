@@ -37,7 +37,7 @@ message(STATUS "VneCrossWindow ${PROJECT_VERSION}: VNE_XWIN_LIB_TYPE=${VNE_XWIN_
 # Options
 # =============================================================================
 # VNE_XWIN_* options belong to this project. The others are shared by every VertexNova library in the build tree.
-if(CMAKE_PROJECT_NAME STREQUAL "vnewindow")
+if(CMAKE_PROJECT_NAME STREQUAL "vnexwin")
     set(_vnexwin_dev_default ON)
 else()
     set(_vnexwin_dev_default OFF)

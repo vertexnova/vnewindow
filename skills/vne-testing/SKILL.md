@@ -1,14 +1,14 @@
 ---
 name: vne-testing
 description: >
-  Conventions for writing and organizing GoogleTest tests in vnewindow
+  Conventions for writing and organizing GoogleTest tests in vnexwin
   (unit tests, fake window system, per-backend tests). Use this skill when
   adding or changing tests, or when a behavior change needs test coverage.
 ---
 
 # Testing Conventions
 
-vnewindow uses GoogleTest. A feature or bug fix ships with a test unless there
+vnexwin uses GoogleTest. A feature or bug fix ships with a test unless there
 is a clear reason not to. Tests must be deterministic and fast.
 
 This is not vnegfx: there is no `tests/whitebox/`, `tests/blackbox/`, or

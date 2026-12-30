@@ -1,6 +1,6 @@
-# vnewindow CMake modules
+# vnexwin CMake modules
 
-These are the project-specific CMake modules for [vnewindow](../README.md). The shared VertexNova modules (`VneUseDep`,
+These are the project-specific CMake modules for [vnexwin](../README.md). The shared VertexNova modules (`VneUseDep`,
 `ProjectWarnings`, `FindCoverage`, ...) come from the [vnecmake](vnecmake/README.md) submodule, in
 `cmake/vnecmake/modules/`.
 
@@ -10,7 +10,7 @@ The root `CMakeLists.txt` sets up the project and paths, then loads the modules 
 the modules before it set.
 
 ```text
-project(vnewindow), paths, ProjectSetup (vnecmake), GNUInstallDirs
+project(vnexwin), paths, ProjectSetup (vnecmake), GNUInstallDirs
   -> VneXwinPlatform         VNE_TARGET_PLATFORM
   -> VneXwinOptions          library type, options, presets
   -> VneXwinTargetHelpers    XwinWarnings, XwinBuildSettings, wasm memory model
@@ -64,6 +64,6 @@ effect: the null backend is always built.
 
 ## Stable names
 
-vnerhi (`cmake/VneRhiDeps.cmake`) and vnegfx (`cmake/VneGfxDeps.cmake`) add vnewindow as a subproject. They set
+vnerhi (`cmake/VneRhiDeps.cmake`) and vnegfx (`cmake/VneGfxDeps.cmake`) add vnexwin as a subproject. They set
 `VNE_XWIN_LIB_TYPE`, `VNE_XWIN_DEV`, `VNE_XWIN_CI`, `VNE_XWIN_TESTS` and `VNE_XWIN_EXAMPLES`, and use the targets
 `vnexwin` and `vne::xwin`. Keep these names unchanged.

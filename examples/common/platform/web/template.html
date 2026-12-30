@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>VneWindow Example</title>
+    <title>VneCrossWindow Example</title>
     <style>
         :root {
             --bg:          #0d0d0d;
@@ -234,7 +234,7 @@
 
     <div id="titlebar">
         <div class="dot"></div>
-        <span>VneWindow &mdash; WebAssembly</span>
+        <span>VneCrossWindow &mdash; WebAssembly</span>
     </div>
 
     <div id="vne-desktop"></div>
@@ -566,8 +566,8 @@
                 const el = document.getElementById('loading-text');
                 if (el && text) { el.textContent = text; }
             },
-            print:    (t) => console.log('[vnewindow]', t),
-            printErr: (t) => console.error('[vnewindow]', t),
+            print:    (t) => console.log('[vnexwin]', t),
+            printErr: (t) => console.error('[vnexwin]', t),
             onAbort:  (w) => showError('Fatal: ' + w),
         };
     </script>

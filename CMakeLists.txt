@@ -33,7 +33,7 @@ file(READ "${CMAKE_CURRENT_LIST_DIR}/VERSION" _vnexwin_version)
 string(STRIP "${_vnexwin_version}" _vnexwin_version)
 # Root enables C so nested gtest project(LANGUAGES CXX C) does not leave C half-configured
 # (Clang CI: missing CMAKE_C_COMPILE_OBJECT when parent was CXX-only).
-project(vnewindow VERSION ${_vnexwin_version} LANGUAGES C CXX)
+project(vnexwin VERSION ${_vnexwin_version} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
