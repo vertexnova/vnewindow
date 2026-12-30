@@ -19,7 +19,7 @@ struct wl_output;
 struct wl_surface;
 struct xdg_surface;
 struct xdg_toplevel;
-struct zwp_confined_pointer_v1;
+struct zwp_locked_pointer_v1;
 
 namespace vne::xwin {
 
@@ -61,6 +61,9 @@ class WaylandNativeWindow final : public INativeWindow {
     [[nodiscard]] wl_surface* surface() const noexcept { return surface_; }
     void updateScale();
     void outputRemoved(wl_output* output);
+    /** Makes the lock for WindowCursor::eDisabled anew while the window has the keyboard, or drops it. The compositor
+     *  decides when it holds. */
+    void updatePointerLock();
 
    private:
     /** The C listener functions; defined with the implementation. */
@@ -77,7 +80,8 @@ class WaylandNativeWindow final : public INativeWindow {
     wl_surface* surface_ = nullptr;
     xdg_surface* xdg_surface_ = nullptr;
     xdg_toplevel* toplevel_ = nullptr;
-    zwp_confined_pointer_v1* confinement_ = nullptr;
+    zwp_locked_pointer_v1* pointer_lock_ = nullptr;
+    bool is_pointer_disabled_ = false;
     std::vector<wl_output*> outputs_;  ///< Outputs the surface is on
     int32_t scale_ = 1;
 

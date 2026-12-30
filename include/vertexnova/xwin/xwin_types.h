@@ -45,8 +45,10 @@ enum class WindowMode {
 
 enum class WindowCursor {
     eNormal = 0,
-    eHidden = 1,   // Invisible while over the window
-    eDisabled = 2  // Invisible and kept inside the window, for mouse-look
+    eHidden = 1,  // Invisible while over the window
+    /** Invisible and held still while the window has the keyboard, for mouse-look. The reported mouse
+     *  position keeps counting the movement: it may be negative or beyond the window size. */
+    eDisabled = 2
 };
 
 /**

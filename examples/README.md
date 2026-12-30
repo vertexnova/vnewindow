@@ -58,7 +58,7 @@ std::unique_ptr<vne::xwin::examples::IExample> createExample() {
 | `perf_stats.h` | Frame-time statistics logged once a second |
 | `gl/gl_context.h` | `IGlContext` interface and `createGlContext()`, which picks the backend from the window's `WindowAPI` |
 | `gl/egl/`, `gl/cocoa/`, `gl/uikit/`, `gl/web/` | One OpenGL context backend each; only the target platform's is compiled |
-| `gl/cube_view.h`, `gl/cube_renderer.h`, `gl/cube_animation.h` | The cube that examples 10 to 15 draw |
+| `gl/cube_view.h`, `gl/cube_renderer.h`, `gl/cube_animation.h` | The cube that examples 10 to 16 draw |
 
 ## Building
 
@@ -111,13 +111,14 @@ Executables land in `build/<lib_type>/bin/examples/`.
 | `example_13_gl_transparent` | A transparent window with the cube over the desktop. |
 | `example_14_gl_render_thread` | Window and events on the main thread, rendering on another; in a browser a Web Worker that owns the canvas. |
 | `example_15_gl_resize_canvas` | The window width animates from 10 pixels to full and back while the cube renders, like webgpu-samples/resizeCanvas. Not built for mobile. |
+| `example_16_gl_mouse_look` | The mouse turns the view with `WindowCursor::eDisabled`; the position counts past the window edges. Not built for mobile. |
 
-`10` to `15` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, OpenGL 3.2 core on macOS,
+`10` to `16` need OpenGL: EGL with OpenGL 3.3 core on X11 and Wayland, OpenGL 3.2 core on macOS,
 WebGL2 on the web, and OpenGL ES 3 on iOS. On iOS the examples draw into a GLES overlay so the
 window library still exposes `CAMetalLayer` for Metal hosts. iOS has one window and no desktop
-transparency, so `12` keeps a single window and `13` draws opaque. `15` is not built for mobile.
+transparency, so `12` keeps a single window and `13` draws opaque. `15` and `16` are not built for mobile.
 `10`, `11`, `14` and `15` log a `[perf]` line once a second: frame rate, average and worst frame
-time, and how it splits between drawing and presenting. visionOS has no OpenGL ES, so `10` to `15`
+time, and how it splits between drawing and presenting. visionOS has no OpenGL ES, so `10` to `16`
 are not built there.
 
 Notes for renderers, with the code that handles them:
@@ -152,6 +153,7 @@ touches them.
 | `13` | `Up`, `Down` | Desktop visible through the background |
 | `14` | Drag, resize; `S`, then click and resize; close while slow | White frame stays on the window edge; clicks are logged at once and the event loop gap stays short; clean exit |
 | `15` | Watch; `Space` pauses | White frame stays on the window edge at every width; `[perf]` counts a size change per frame |
+| `16` | Click, turn many times in one direction, scroll; `C`; click, then switch to another window | The view never stops at an edge and does not jump; the pointer returns to where it was, and is free in the other window |
 
 **Web:** run `./scripts/build_wasm.sh --serve` and open an example's `.html`. Multiple windows appear
 as panels inside the page desktop (`#vne-desktop`); click a panel before typing. Panels are tiled

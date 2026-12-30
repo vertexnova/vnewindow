@@ -38,6 +38,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "pointer-constraints-unstable-v1-client-protocol.h"
+#include "relative-pointer-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 namespace vne::xwin {
@@ -95,6 +96,9 @@ struct WaylandPlatformListeners {
         } else if (is(zwp_pointer_constraints_v1_interface)) {
             platform.constraints_ =
                 static_cast<zwp_pointer_constraints_v1*>(bind(zwp_pointer_constraints_v1_interface, 1U));
+        } else if (is(zwp_relative_pointer_manager_v1_interface)) {
+            platform.relative_manager_ =
+                static_cast<zwp_relative_pointer_manager_v1*>(bind(zwp_relative_pointer_manager_v1_interface, 1U));
         }
     }
     static void globalRemove(void* data, wl_registry*, uint32_t name) { self(data).removeOutput(name); }
@@ -165,12 +169,9 @@ struct WaylandPlatformListeners {
             platform.keyboard_ = nullptr;
         }
         if (pointer && platform.pointer_ == nullptr) {
-            platform.pointer_ = wl_seat_get_pointer(seat);
-            wl_pointer_add_listener(platform.pointer_, &s_pointer_listener, data);
+            platform.addPointer();
         } else if (!pointer && platform.pointer_ != nullptr) {
-            wl_pointer_destroy(platform.pointer_);
-            platform.pointer_ = nullptr;
-            platform.pointer_focus_ = nullptr;
+            platform.removePointer();
         }
         if (touch && platform.touch_ == nullptr) {
             platform.touch_ = wl_seat_get_touch(seat);
@@ -213,6 +214,7 @@ struct WaylandPlatformListeners {
         platform.keyboard_focus_ = surface;
         if (WaylandNativeWindow* window = platform.windowFor(surface)) {
             window->controller().notifyFocus(true);
+            window->updatePointerLock();
         }
     }
     static void keyboardLeave(void* data, wl_keyboard*, uint32_t, wl_surface* surface) {
@@ -220,6 +222,7 @@ struct WaylandPlatformListeners {
         platform.keyboard_focus_ = nullptr;
         if (WaylandNativeWindow* window = platform.windowFor(surface)) {
             window->controller().notifyFocus(false);
+            window->updatePointerLock();
         }
     }
     static void key(void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key_code, uint32_t state) {
@@ -263,6 +266,22 @@ struct WaylandPlatformListeners {
             window->controller().dispatchMouseMove(platform.pointer_x_,
                                                    platform.pointer_y_,
                                                    platform.modifiers(*window));
+        }
+    }
+    static void relativeMotion(void* data,
+                               zwp_relative_pointer_v1*,
+                               uint32_t,
+                               uint32_t,
+                               wl_fixed_t delta_x,
+                               wl_fixed_t delta_y,
+                               wl_fixed_t,
+                               wl_fixed_t) {
+        WaylandPlatform& platform = self(data);
+        if (WaylandNativeWindow* window = platform.windowFor(platform.pointer_focus_)) {
+            // Also sent while the pointer is free; the controller only counts it while it is locked.
+            window->controller().dispatchMouseDelta(wl_fixed_to_double(delta_x),
+                                                    wl_fixed_to_double(delta_y),
+                                                    platform.modifiers(*window));
         }
     }
     static void button(void* data, wl_pointer*, uint32_t, uint32_t, uint32_t code, uint32_t state) {
@@ -392,6 +411,7 @@ struct WaylandPlatformListeners {
         listener.axis_discrete = axisDiscrete;
         return listener;
     }();
+    static inline const zwp_relative_pointer_v1_listener s_relative_pointer_listener = {relativeMotion};
     static inline const wl_touch_listener s_touch_listener = [] {
         wl_touch_listener listener{};
         listener.down = touchDown;
@@ -445,6 +465,32 @@ void WaylandPlatform::handleKey(uint32_t key, bool pressed) {
             controller.dispatchText(text.data());
         }
     }
+}
+
+void WaylandPlatform::addPointer() {
+    pointer_ = wl_seat_get_pointer(seat_);
+    wl_pointer_add_listener(pointer_, &WaylandPlatformListeners::s_pointer_listener, this);
+    for (const auto& [surface, window] : windows_) {
+        window->updatePointerLock();
+    }
+}
+
+void WaylandPlatform::removePointer() {
+    if (!pointer_) {
+        return;
+    }
+    wl_pointer* removed = pointer_;
+    pointer_ = nullptr;
+    pointer_focus_ = nullptr;
+    // A lock belongs to the pointer it was made for.
+    for (const auto& [surface, window] : windows_) {
+        window->updatePointerLock();
+    }
+    if (relative_pointer_) {
+        zwp_relative_pointer_v1_destroy(relative_pointer_);
+        relative_pointer_ = nullptr;
+    }
+    wl_pointer_destroy(removed);
 }
 
 void WaylandPlatform::flushScroll() {
@@ -567,10 +613,7 @@ void WaylandPlatform::destroyInputDevices() {
         wl_keyboard_destroy(keyboard_);
         keyboard_ = nullptr;
     }
-    if (pointer_) {
-        wl_pointer_destroy(pointer_);
-        pointer_ = nullptr;
-    }
+    removePointer();
     if (touch_) {
         wl_touch_destroy(touch_);
         touch_ = nullptr;
@@ -609,6 +652,10 @@ void WaylandPlatform::disconnect() {
     if (constraints_) {
         zwp_pointer_constraints_v1_destroy(constraints_);
         constraints_ = nullptr;
+    }
+    if (relative_manager_) {
+        zwp_relative_pointer_manager_v1_destroy(relative_manager_);
+        relative_manager_ = nullptr;
     }
     if (shm_) {
         wl_shm_destroy(shm_);
@@ -704,15 +751,28 @@ void WaylandPlatform::applyCursor(const WaylandNativeWindow& window) {
 #endif
 }
 
-zwp_confined_pointer_v1* WaylandPlatform::confinePointer(wl_surface* surface) const {
-    if (!constraints_ || !pointer_) {
+zwp_locked_pointer_v1* WaylandPlatform::lockPointer(wl_surface* surface) {
+    if (!constraints_ || !relative_manager_) {
+        if (!has_warned_no_lock_) {
+            has_warned_no_lock_ = true;
+            VNE_LOG_WARN << "vne::xwin: this Wayland compositor cannot lock the pointer; eDisabled only hides it.";
+        }
         return nullptr;
     }
-    return zwp_pointer_constraints_v1_confine_pointer(constraints_,
-                                                      surface,
-                                                      pointer_,
-                                                      nullptr,
-                                                      ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+    if (!pointer_) {
+        return nullptr;  // addPointer() asks again
+    }
+    if (!relative_pointer_) {
+        relative_pointer_ = zwp_relative_pointer_manager_v1_get_relative_pointer(relative_manager_, pointer_);
+        zwp_relative_pointer_v1_add_listener(relative_pointer_,
+                                             &WaylandPlatformListeners::s_relative_pointer_listener,
+                                             this);
+    }
+    return zwp_pointer_constraints_v1_lock_pointer(constraints_,
+                                                   surface,
+                                                   pointer_,
+                                                   nullptr,
+                                                   ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
 }
 
 // -------------------------------------------------------------------------------------------------

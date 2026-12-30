@@ -179,8 +179,9 @@ if(TARGET vne_example_gl)
     add_subdirectory(12_gl_multi_window)
     add_subdirectory(13_gl_transparent)
     add_subdirectory(14_gl_render_thread)
-    # On mobile the system decides the size of the window, so there is nothing to resize.
+    # On mobile the system decides the size of the window, and there is no cursor to disable.
     if(NOT VNE_TARGET_PLATFORM MATCHES "^(iOS|visionOS|Android)$")
         add_subdirectory(15_gl_resize_canvas)
+        add_subdirectory(16_gl_mouse_look)
     endif()
 endif()

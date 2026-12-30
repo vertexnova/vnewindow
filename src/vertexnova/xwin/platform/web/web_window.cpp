@@ -128,21 +128,14 @@ EM_BOOL WebNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEven
     WindowController& controller = window->controller_;
     const uint8_t modifiers = mapWebModifiers(event->shiftKey, event->ctrlKey, event->altKey, event->metaKey);
 
-    EmscriptenPointerlockChangeEvent lock{};
-    if (window->is_pointer_disabled_ && emscripten_get_pointerlock_status(&lock) == EMSCRIPTEN_RESULT_SUCCESS
-        && lock.isActive) {
-        // A locked pointer only reports movement; keep it inside the window.
-        if (event_type == EMSCRIPTEN_EVENT_MOUSEMOVE) {
-            window->pointer_x_ = std::clamp(window->pointer_x_ + event->movementX, 0.0, window->width_ - 1.0);
-            window->pointer_y_ = std::clamp(window->pointer_y_ + event->movementY, 0.0, window->height_ - 1.0);
-        }
-    } else {
-        window->pointer_x_ = event->targetX;
-        window->pointer_y_ = event->targetY;
-    }
+    const bool is_locked = window->updatePointerLock();
 
     if (event_type == EMSCRIPTEN_EVENT_MOUSEMOVE) {
-        controller.dispatchMouseMove(window->pointer_x_, window->pointer_y_, modifiers);
+        if (is_locked) {
+            controller.dispatchMouseDelta(event->movementX, event->movementY, modifiers);
+        } else {
+            controller.dispatchMouseMove(event->targetX, event->targetY, modifiers);
+        }
         return EM_TRUE;
     }
 
@@ -158,7 +151,7 @@ EM_BOOL WebNativeWindow::mouseCallback(int event_type, const EmscriptenMouseEven
     if (static_cast<uint8_t>(button) > static_cast<uint8_t>(vne::events::MouseButton::eLast)) {
         return EM_FALSE;
     }
-    controller.dispatchMouseButton(button, pressed, window->pointer_x_, window->pointer_y_, modifiers);
+    controller.dispatchMouseButton(button, pressed, event->targetX, event->targetY, modifiers);
     return EM_TRUE;
 }
 
@@ -167,6 +160,7 @@ EM_BOOL WebNativeWindow::wheelCallback(int /*event_type*/, const EmscriptenWheel
     if (window == nullptr || event == nullptr) {
         return EM_FALSE;
     }
+    window->updatePointerLock();
     const auto& mouse = event->mouse;
     window->controller_.dispatchScroll(-wheelNotches(event->deltaX, event->deltaMode),
                                        -wheelNotches(event->deltaY, event->deltaMode),
@@ -408,8 +402,17 @@ void WebNativeWindow::setCursor(WindowCursor cursor) {
         emscripten_request_pointerlock(selector_.c_str(), 1);
     } else if (!disable && is_pointer_disabled_) {
         emscripten_exit_pointerlock();
+        controller_.notifyPointerLock(false);
     }
     is_pointer_disabled_ = disable;
+}
+
+bool WebNativeWindow::updatePointerLock() {
+    EmscriptenPointerlockChangeEvent lock{};
+    const bool is_locked =
+        is_pointer_disabled_ && emscripten_get_pointerlock_status(&lock) == EMSCRIPTEN_RESULT_SUCCESS && lock.isActive;
+    controller_.notifyPointerLock(is_locked);
+    return is_locked;
 }
 
 void WebNativeWindow::focusElement() const {

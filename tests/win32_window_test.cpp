@@ -136,6 +136,33 @@ TEST_F(Win32NativeWindowTest, ResizeSetsTheClientArea) {
     EXPECT_EQ(window_->getSize(), (WindowSize{320U, 200U}));
 }
 
+TEST_F(Win32NativeWindowTest, DisabledPointerCountsMovementPastTheEdges) {
+    if (!isBackendRequired(WindowAPI::eWin32Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=win32 to run it";
+    }
+    window_->setCursor(WindowCursor::eDisabled);
+    SendMessageW(hwnd_, WM_SETFOCUS, 0, 0);
+    recorder_.clear();
+
+    SendMessageW(hwnd_, WM_MOUSEMOVE, 0, MAKELPARAM(2000, 1000));
+    SendMessageW(hwnd_, WM_MOUSEMOVE, 0, MAKELPARAM(5000, 4000));
+    SendMessageW(hwnd_, WM_MOUSEMOVE, 0, MAKELPARAM(-3000, -2000));
+
+    const auto& events = recorder_.events();
+    ASSERT_EQ(recorder_.types(), std::vector(3U, EventType::eMouseMoved));
+    EXPECT_DOUBLE_EQ(events[1].x - events[0].x, 3000.0);
+    EXPECT_DOUBLE_EQ(events[1].y - events[0].y, 3000.0);
+    EXPECT_DOUBLE_EQ(events[2].x - events[1].x, -8000.0);
+    EXPECT_DOUBLE_EQ(events[2].y - events[1].y, -6000.0);
+
+    SendMessageW(hwnd_, WM_KILLFOCUS, 0, 0);
+    recorder_.clear();
+    SendMessageW(hwnd_, WM_MOUSEMOVE, 0, MAKELPARAM(7, 8));
+    ASSERT_EQ(recorder_.events().size(), 1U);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].x, 7.0);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].y, 8.0);
+}
+
 TEST_F(Win32NativeWindowTest, FocusLossReleasesHeldKeys) {
     SendMessageW(hwnd_, WM_SETFOCUS, 0, 0);
     SendMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0);

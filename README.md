@@ -86,9 +86,15 @@ target_link_libraries(your_target PRIVATE vne::xwin)
 cmake --install build/shared --prefix <dir> --component vnexwin
 ```
 
-This installs the library, its headers and `VneXWinTargets.cmake`. There is no CMake package configuration file, so
-`find_package()` does not work. The public headers include headers of vneevents, which this component does not contain.
-Use option 1 or 2 unless you supply the dependencies yourself.
+This installs vnexwin with the libraries its headers need (vneevents, vnelogging, vnecommon) and their CMake packages.
+The release archives have the same contents. Add `<dir>` to `CMAKE_PREFIX_PATH`:
+
+```cmake
+find_package(VneXwin CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE vne::xwin)
+```
+
+Use the same compiler and build type as the installed library.
 
 ## Building
 
@@ -285,6 +291,7 @@ const vne::xwin::WindowSize pixels = window->getFramebufferSize();  // the swapc
 | [13_gl_transparent](examples/13_gl_transparent/example.cpp) | Transparent window |
 | [14_gl_render_thread](examples/14_gl_render_thread/example.cpp) | Rendering on another thread |
 | [15_gl_resize_canvas](examples/15_gl_resize_canvas/example.cpp) | Continuous resizing |
+| [16_gl_mouse_look](examples/16_gl_mouse_look/example.cpp) | Mouse-look with a disabled cursor |
 
 Building, keys and a manual test checklist are in [examples/README.md](examples/README.md).
 
@@ -303,6 +310,7 @@ ctest -C Debug --test-dir build/shared -L x11         # one backend: x11, waylan
 | `vnexwin_tests` | Public API on the Null backend |
 | `vnexwin_internal_tests` | Shared window rules against a fake window system |
 | `vnexwin_<backend>_tests` | One native backend; skipped when its window system cannot be reached |
+| `vnexwin_package_test` | Installs the library and builds a project against it with `find_package(VneXwin)` |
 
 - Set the environment variable `VNE_XWIN_REQUIRE_BACKENDS=x11,wayland` to make an unreachable backend fail instead of skip.
 - In a web build the unit tests run under Node.js. `vnexwin_web_tests` needs a browser: configure with `-DVNE_XWIN_TEST_BROWSER=<path to Chrome or Chromium>` on a Linux or macOS host.

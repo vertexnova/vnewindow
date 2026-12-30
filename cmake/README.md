@@ -43,7 +43,7 @@ Two positions matter. `VneXwinOptions` comes before the dependencies, because th
 | `VneXwinTestHelpers.cmake` | Finds GoogleTest and defines `vne_xwin_add_tests(<target> [BACKEND <name>])`. |
 | `VneAddExample.cmake` | `vne_add_example(<target> SOURCES ...)`, which adds the entry point of the platform. |
 | `VneXwinDocs.cmake` | The `vnexwin_doc_doxygen` target, built from `docs/doxyfile.in`. Top-level only. |
-| `VneXwinInstall.cmake` | Installs the library, headers and `VneXWinTargets.cmake` as the component `vnexwin`. |
+| `VneXwinInstall.cmake` | Installs the library, its public headers and the CMake package `VneXwin` (`VneXwinConfig.cmake.in`) as the component `vnexwin`. A top-level build adds the internal dependencies to it. |
 
 [src/vertexnova/xwin/CMakeLists.txt](../src/vertexnova/xwin/CMakeLists.txt) creates the `vnexwin` target from the shared
 sources and then includes `VneXwinBackends`.

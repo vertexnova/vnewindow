@@ -77,6 +77,10 @@ The backend turns operating-system messages into `vne::events`. The application 
 
 - Held keys and buttons are released when a window loses focus.
 - Opening a window sends no resize or move event, and `close()` called by the application sends no `eWindowClose`.
+- `WindowCursor::eDisabled` is for mouse-look. The pointer is hidden and held while the window has the keyboard, and the
+  position in `eMouseMoved` keeps counting past the window edges. Use the difference between two positions, and start
+  over when the cursor mode or the focus changes. On Wayland this needs the pointer-constraints and relative-pointer
+  protocols; without them the cursor is only hidden.
 - `WindowDescriptor::enable_events` and `enable_input` turn queued events and `Input` polling off for one window.
 - `WindowDescriptor::input_mapping` overrides the native key, button and modifier translation, except on the web and
   Android.

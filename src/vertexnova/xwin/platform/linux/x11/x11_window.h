@@ -54,6 +54,8 @@ class X11NativeWindow final : public INativeWindow {
     /** Answers the window manager's pending _NET_WM_SYNC_REQUEST, once the new size was drawn. */
     void acknowledgeResize();
     void activate();
+    /** Moves a held pointer back to the middle of the window, so that it never reaches an edge. */
+    void centerPointer();
 
    private:
     void handleKey(XKeyEvent& event, bool pressed);
@@ -66,7 +68,10 @@ class X11NativeWindow final : public INativeWindow {
     void updateSizeHints();
     void createSyncCounter();
     void setDecorated(bool decorated);
-    void grabPointer(bool grab);
+    void handleMotion(const XMotionEvent& event);
+    /** Holds the pointer for WindowCursor::eDisabled while the window has the keyboard. */
+    void updatePointerLock(bool focused);
+    bool grabPointer();
 
     WindowController& controller_;
     X11Platform& platform_;
@@ -82,7 +87,14 @@ class X11NativeWindow final : public INativeWindow {
     bool is_mapped_ = false;
     bool should_focus_on_show_ = true;
     bool has_position_ = false;
-    bool should_grab_pointer_ = false;
+    bool is_pointer_disabled_ = false;
+    bool is_pointer_locked_ = false;
+    bool is_pointer_grabbed_ = false;
+    XPoint saved_pointer_{};         ///< Where the pointer goes back to when it is let go
+    XPoint last_pointer_{};          ///< Position of the last motion event while the pointer is held
+    XPoint center_pointer_{};        ///< Where centerPointer() put it; the motion event of that is not movement
+    bool is_warp_pending_ = false;   ///< That motion event has not arrived yet
+    unsigned long warp_serial_ = 0;  ///< Request number of the move; events from before it have a lower one
     /** Requested modes; the window manager's answer arrives as a property change. */
     bool is_fullscreen_ = false;
     bool is_maximized_ = false;

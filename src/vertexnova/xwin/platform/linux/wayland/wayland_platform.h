@@ -33,8 +33,10 @@ struct xdg_wm_base;
 struct xkb_context;
 struct xkb_keymap;
 struct xkb_state;
-struct zwp_confined_pointer_v1;
+struct zwp_locked_pointer_v1;
 struct zwp_pointer_constraints_v1;
+struct zwp_relative_pointer_manager_v1;
+struct zwp_relative_pointer_v1;
 
 namespace vne::xwin {
 
@@ -91,8 +93,8 @@ class WaylandPlatform final : public INativePlatform {
     [[nodiscard]] wl_output* output(uint32_t index) const noexcept;
     /** @brief Shows the window's cursor if the pointer is over it. */
     void applyCursor(const WaylandNativeWindow& window);
-    /** @return nullptr when the compositor cannot confine the pointer. */
-    [[nodiscard]] zwp_confined_pointer_v1* confinePointer(wl_surface* surface) const;
+    /** @return nullptr without a pointer, or when the compositor cannot lock it and report its movement. */
+    [[nodiscard]] zwp_locked_pointer_v1* lockPointer(wl_surface* surface);
 
    private:
     /** The C listener functions; defined with the implementation. */
@@ -110,6 +112,8 @@ class WaylandPlatform final : public INativePlatform {
     void flushScroll();
     void updateScales();
     void removeOutput(uint32_t global_name);
+    void addPointer();
+    void removePointer();
     void destroyInputDevices();
 
     wl_display* display_ = nullptr;
@@ -122,6 +126,8 @@ class WaylandPlatform final : public INativePlatform {
     wl_touch* touch_ = nullptr;
     wl_shm* shm_ = nullptr;
     zwp_pointer_constraints_v1* constraints_ = nullptr;
+    zwp_relative_pointer_manager_v1* relative_manager_ = nullptr;
+    zwp_relative_pointer_v1* relative_pointer_ = nullptr;
     wl_cursor_theme* cursor_theme_ = nullptr;
     wl_surface* cursor_surface_ = nullptr;
     int32_t cursor_scale_ = 1;
@@ -145,6 +151,7 @@ class WaylandPlatform final : public INativePlatform {
     int32_t scroll_steps_y_ = 0;
 
     bool is_connection_lost_ = false;
+    bool has_warned_no_lock_ = false;
     std::vector<std::unique_ptr<WaylandOutput>> outputs_;
     std::unordered_map<wl_surface*, WaylandNativeWindow*> windows_;
     std::unordered_map<int32_t, Touch> touches_;

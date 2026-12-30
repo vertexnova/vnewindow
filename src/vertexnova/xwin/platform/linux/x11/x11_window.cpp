@@ -124,9 +124,7 @@ void X11NativeWindow::handleEvent(XEvent& event) {
             handleButton(event.xbutton, false);
             break;
         case MotionNotify:
-            controller_.dispatchMouseMove(event.xmotion.x,
-                                          event.xmotion.y,
-                                          controller_.mapModifiers(event.xmotion.state));
+            handleMotion(event.xmotion);
             break;
         case FocusIn:
             handleFocus(event.xfocus, true);
@@ -180,14 +178,32 @@ void X11NativeWindow::handleButton(const XButtonEvent& event, bool pressed) {
                                     modifiers);
 }
 
+void X11NativeWindow::handleMotion(const XMotionEvent& event) {
+    const uint8_t modifiers = controller_.mapModifiers(event.state);
+    if (!is_pointer_locked_) {
+        controller_.dispatchMouseMove(event.x, event.y, modifiers);
+        return;
+    }
+    // The first event the server sent after a move by centerPointer() is that move, unless the pointer was there
+    // already.
+    bool is_own_warp = false;
+    if (is_warp_pending_ && event.serial >= warp_serial_) {
+        is_warp_pending_ = false;
+        is_own_warp = event.x == center_pointer_.x && event.y == center_pointer_.y;
+    }
+    const XPoint last = last_pointer_;
+    last_pointer_ = {static_cast<short>(event.x), static_cast<short>(event.y)};
+    if (!is_own_warp) {
+        controller_.dispatchMouseDelta(event.x - last.x, event.y - last.y, modifiers);
+    }
+}
+
 void X11NativeWindow::handleFocus(const XFocusChangeEvent& event, bool focused) {
     // Grabs by the window manager (Alt-Tab, window dragging) are not focus changes.
     if (event.mode == NotifyGrab || event.mode == NotifyUngrab || event.detail == NotifyPointer) {
         return;
     }
-    if (should_grab_pointer_) {
-        grabPointer(focused);
-    }
+    updatePointerLock(focused);
     controller_.notifyFocus(focused);
 }
 
@@ -324,8 +340,8 @@ void X11NativeWindow::destroy() {
         window_ = 0;
         return;
     }
+    updatePointerLock(false);
     if (window_) {
-        grabPointer(false);
         platform_.removeWindow(window_);
         XDestroyWindow(display, window_);
         window_ = 0;
@@ -368,7 +384,7 @@ void X11NativeWindow::hide() {
     if (!window_) {
         return;
     }
-    grabPointer(false);
+    updatePointerLock(false);
     is_mapped_ = false;
     XWithdrawWindow(platform_.display(), window_, platform_.screen());
     XFlush(platform_.display());
@@ -558,9 +574,8 @@ void X11NativeWindow::setCursor(WindowCursor cursor) {
         return;
     }
     Display* display = platform_.display();
-    should_grab_pointer_ = cursor == WindowCursor::eDisabled;
+    is_pointer_disabled_ = cursor == WindowCursor::eDisabled;
     if (cursor == WindowCursor::eNormal) {
-        grabPointer(false);
         XUndefineCursor(display, window_);
     } else {
         if (!blank_cursor_) {
@@ -571,29 +586,76 @@ void X11NativeWindow::setCursor(WindowCursor cursor) {
             XFreePixmap(display, pixmap);
         }
         XDefineCursor(display, window_, blank_cursor_);
-        grabPointer(should_grab_pointer_ && controller_.isFocused());
     }
+    updatePointerLock(controller_.isFocused());
     XFlush(display);
 }
 
-void X11NativeWindow::grabPointer(bool grab) {
+void X11NativeWindow::updatePointerLock(bool focused) {
     Display* display = platform_.display();
-    if (!display) {
+    const bool lock = is_pointer_disabled_ && focused && window_ != 0;
+    if (!display || lock == is_pointer_locked_) {
         return;
     }
-    if (grab && window_) {
-        XGrabPointer(display,
-                     window_,
-                     True,
-                     ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
-                     GrabModeAsync,
-                     GrabModeAsync,
-                     window_,
-                     blank_cursor_,
-                     CurrentTime);
-    } else if (should_grab_pointer_) {
-        XUngrabPointer(display, CurrentTime);
+    is_pointer_locked_ = lock;
+    if (lock) {
+        ::Window root = 0;
+        ::Window child = 0;
+        int root_x = 0;
+        int root_y = 0;
+        int x = 0;
+        int y = 0;
+        unsigned int mask = 0;
+        XQueryPointer(display, window_, &root, &child, &root_x, &root_y, &x, &y, &mask);
+        saved_pointer_ = last_pointer_ = {static_cast<short>(x), static_cast<short>(y)};
+        is_pointer_grabbed_ = grabPointer();
+        centerPointer();
+    } else {
+        is_warp_pending_ = false;
+        // First, because the grab keeps the pointer inside the window and its old place may be outside.
+        if (is_pointer_grabbed_) {
+            XUngrabPointer(display, CurrentTime);
+            is_pointer_grabbed_ = false;
+        }
+        if (window_) {
+            XWarpPointer(display, None, window_, 0, 0, 0, 0, saved_pointer_.x, saved_pointer_.y);
+        }
+        XFlush(display);
     }
+    controller_.notifyPointerLock(lock);
+}
+
+bool X11NativeWindow::grabPointer() {
+    return XGrabPointer(platform_.display(),
+                        window_,
+                        True,
+                        ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                        GrabModeAsync,
+                        GrabModeAsync,
+                        window_,
+                        blank_cursor_,
+                        CurrentTime)
+           == GrabSuccess;
+}
+
+void X11NativeWindow::centerPointer() {
+    if (!is_pointer_locked_ || !window_) {
+        return;
+    }
+    if (!is_pointer_grabbed_) {
+        // The window manager may still hold the pointer when the window gets the focus.
+        is_pointer_grabbed_ = grabPointer();
+    }
+    const WindowSize size = controller_.size();
+    const XPoint center{static_cast<short>(size.width / 2U), static_cast<short>(size.height / 2U)};
+    if (is_warp_pending_ || (last_pointer_.x == center.x && last_pointer_.y == center.y)) {
+        return;
+    }
+    center_pointer_ = center;
+    is_warp_pending_ = true;
+    warp_serial_ = XNextRequest(platform_.display());
+    XWarpPointer(platform_.display(), None, window_, 0, 0, 0, 0, center.x, center.y);
+    XFlush(platform_.display());
 }
 
 void X11NativeWindow::createSyncCounter() {

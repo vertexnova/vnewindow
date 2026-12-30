@@ -140,3 +140,25 @@ if(TARGET vnexwin_uikit_tests)
 endif()
 
 vne_xwin_add_backend_tests(WEB eWebWindow web_window_test.cpp)
+
+#------------------------------------------------------------------------------
+# vnexwin_package_test
+#------------------------------------------------------------------------------
+# Installs the library and builds package/ against it with find_package(VneXwin). An instrumented library needs a program
+# with the same instrumentation, so those builds leave it out.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND NOT CMAKE_CROSSCOMPILING AND NOT IOS
+        AND NOT ENABLE_COVERAGE AND NOT ENABLE_ASAN)
+    add_test(NAME vnexwin_package_test
+        COMMAND ${CMAKE_COMMAND}
+            "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package"
+            "-DCONFIG=$<CONFIG>"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DC_COMPILER=${CMAKE_C_COMPILER}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DCXX_FLAGS=${CMAKE_CXX_FLAGS}"
+            "-DCMAKE_CTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/package/run_package_test.cmake")
+    set_tests_properties(vnexwin_package_test PROPERTIES TIMEOUT 300)
+endif()

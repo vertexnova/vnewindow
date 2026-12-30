@@ -446,7 +446,9 @@ TEST_F(CocoaNativeWindowTest, DisabledPointerIsHeldOnlyWhileTheWindowHasTheKeybo
     post(NSWindowDidBecomeKeyNotification, *window_);
     recorder_.clear();
 
-    // Held: the position follows the movement, inside the window.
+    // Held: the position counts the movement, past the edges of the window. The first event may be
+    // dropped, because it also carries the jump of a pointer that had to be brought into the window.
+    [view mouseMoved:movedEvent(1, 1)];
     [view mouseMoved:movedEvent(1000, 1000)];
     [view mouseMoved:movedEvent(-5, -7)];
     // Released: the position is the one of the event again.
@@ -454,12 +456,19 @@ TEST_F(CocoaNativeWindowTest, DisabledPointerIsHeldOnlyWhileTheWindowHasTheKeybo
     [view mouseMoved:mouseEvent(NSEventTypeMouseMoved, ns_window, view, 10.0, 20.0)];
 
     const auto& events = recorder_.events();
-    ASSERT_GE(events.size(), 3U);
-    EXPECT_EQ(events[0].type, EventType::eMouseMoved);
-    EXPECT_DOUBLE_EQ(events[0].x, static_cast<double>(kWidth) - 1.0);
-    EXPECT_DOUBLE_EQ(events[0].y, static_cast<double>(kHeight) - 1.0);
-    EXPECT_DOUBLE_EQ(events[1].x, static_cast<double>(kWidth) - 1.0 - 5.0);
-    EXPECT_DOUBLE_EQ(events[1].y, static_cast<double>(kHeight) - 1.0 - 7.0);
+    std::vector<RecordedEvent> moves;
+    for (const RecordedEvent& event : events) {
+        if (event.type == EventType::eMouseMoved) {
+            moves.push_back(event);
+        }
+    }
+    ASSERT_GE(moves.size(), 3U);
+    const RecordedEvent& far = moves[moves.size() - 3U];
+    const RecordedEvent& back = moves[moves.size() - 2U];
+    EXPECT_GT(far.x, static_cast<double>(kWidth));
+    EXPECT_GT(far.y, static_cast<double>(kHeight));
+    EXPECT_DOUBLE_EQ(back.x, far.x - 5.0);
+    EXPECT_DOUBLE_EQ(back.y, far.y - 7.0);
     EXPECT_DOUBLE_EQ(events.back().x, 10.0);
     EXPECT_DOUBLE_EQ(events.back().y, 20.0);
 }

@@ -145,7 +145,8 @@ if(_vnexwin_has_WAYLAND)
     set(_wl_protocol_files "")
     foreach(_wl_xml
             stable/xdg-shell/xdg-shell.xml
-            unstable/pointer-constraints/pointer-constraints-unstable-v1.xml)
+            unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
+            unstable/relative-pointer/relative-pointer-unstable-v1.xml)
         get_filename_component(_wl_name "${_wl_xml}" NAME_WE)
         set(_wl_header "${_wl_gen}/${_wl_name}-client-protocol.h")
         set(_wl_code "${_wl_gen}/${_wl_name}-protocol.c")

@@ -81,6 +81,25 @@ class X11NativeWindowTest : public NativeBackendTest {
         event.xfocus.detail = detail;
         return event;
     }
+    /** True when no client holds the pointer. Asks over a connection of its own, as another program would. */
+    [[nodiscard]] static bool otherClientCanGrabPointer() {
+        Display* other = XOpenDisplay(nullptr);
+        if (other == nullptr) {
+            ADD_FAILURE() << "no second connection to the X server";
+            return false;
+        }
+        const int result = XGrabPointer(other,
+                                        XDefaultRootWindow(other),
+                                        False,
+                                        0,
+                                        GrabModeAsync,
+                                        GrabModeAsync,
+                                        None,
+                                        None,
+                                        CurrentTime);
+        XCloseDisplay(other);  // also ends the grab
+        return result == GrabSuccess;
+    }
     /** True when the X server still has @p id as a top-level window. */
     [[nodiscard]] bool serverHas(::Window id) const {
         ::Window root = 0;
@@ -97,6 +116,13 @@ class X11NativeWindowTest : public NativeBackendTest {
             }
         }
         return found;
+    }
+    static XEvent motion(int x, int y) {
+        XEvent event{};
+        event.xmotion.type = MotionNotify;
+        event.xmotion.x = x;
+        event.xmotion.y = y;
+        return event;
     }
     static XEvent button(int type, unsigned int number) {
         XEvent event{};
@@ -208,6 +234,111 @@ TEST_F(X11NativeWindowTest, FocusLossReleasesHeldKeys) {
                            EventType::eKeyPressed,
                            EventType::eKeyReleased,
                            EventType::eWindowFocus}));
+}
+
+TEST_F(X11NativeWindowTest, DisabledPointerCountsMovementPastTheEdges) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    window_->setCursor(WindowCursor::eDisabled);
+    send(*window_, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    recorder_.clear();
+
+    // In one batch, because the pointer is moved back to the middle after each processEvents().
+    send(*window_, motion(2000, 1000));
+    send(*window_, motion(5000, 4000));
+    send(*window_, motion(-3000, -2000));
+    process();
+
+    const auto& events = recorder_.events();
+    ASSERT_EQ(recorder_.types(), std::vector(3U, EventType::eMouseMoved));
+    EXPECT_DOUBLE_EQ(events[1].x - events[0].x, 3000.0);
+    EXPECT_DOUBLE_EQ(events[1].y - events[0].y, 3000.0);
+    EXPECT_DOUBLE_EQ(events[2].x - events[1].x, -8000.0);
+    EXPECT_DOUBLE_EQ(events[2].y - events[1].y, -6000.0);
+
+    window_->setCursor(WindowCursor::eNormal);
+    recorder_.clear();
+    send(*window_, motion(7, 8));
+    process();
+    ASSERT_FALSE(recorder_.events().empty());
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].x, 7.0);
+    EXPECT_DOUBLE_EQ(recorder_.events()[0].y, 8.0);
+}
+
+TEST_F(X11NativeWindowTest, DisabledPointerIsGrabbedUntilTheCursorIsNormal) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    // Only a window on the screen can hold the pointer.
+    WindowDescriptor descriptor = hiddenWindow();
+    descriptor.visible = true;
+    const auto window = manager_->openWindow(descriptor);
+    ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
+    process();
+
+    window->setCursor(WindowCursor::eDisabled);
+    send(*window, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    EXPECT_FALSE(otherClientCanGrabPointer());
+
+    window->setCursor(WindowCursor::eNormal);
+    process();
+    EXPECT_TRUE(otherClientCanGrabPointer());
+}
+
+TEST_F(X11NativeWindowTest, FreedPointerReturnsToItsPlaceOutsideTheWindow) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    WindowDescriptor descriptor = hiddenWindow();
+    descriptor.visible = true;
+    const auto window = manager_->openWindow(descriptor);
+    ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
+    process();
+    const ::Window root = XDefaultRootWindow(display_);
+    XWarpPointer(display_, None, root, 0, 0, 0, 0, 500, 400);
+
+    window->setCursor(WindowCursor::eDisabled);
+    send(*window, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    window->setCursor(WindowCursor::eNormal);
+
+    ::Window unused = 0;
+    int x = 0;
+    int y = 0;
+    int window_x = 0;
+    int window_y = 0;
+    unsigned int mask = 0;
+    XQueryPointer(display_, root, &unused, &unused, &x, &y, &window_x, &window_y, &mask);
+    EXPECT_EQ(x, 500);
+    EXPECT_EQ(y, 400);
+}
+
+TEST_F(X11NativeWindowTest, MovementOntoTheMiddleIsCounted) {
+    if (!isBackendRequired(WindowAPI::eX11Window)) {
+        GTEST_SKIP() << "moves and holds the real pointer; set VNE_XWIN_REQUIRE_BACKENDS=x11 to run it";
+    }
+    WindowDescriptor descriptor = hiddenWindow();
+    descriptor.visible = true;
+    const auto window = manager_->openWindow(descriptor);
+    ASSERT_NE(window, nullptr) << WindowFactory::getLastError();
+    process();
+    window->setCursor(WindowCursor::eDisabled);
+    send(*window, focus(FocusIn, NotifyNormal, NotifyNonlinear));
+    process();
+    process();  // the event of the move to the middle
+    recorder_.clear();
+
+    const auto middle_x = static_cast<int>(window->getWidth() / 2U);
+    const auto middle_y = static_cast<int>(window->getHeight() / 2U);
+    send(*window, motion(middle_x + 8, middle_y));
+    send(*window, motion(middle_x, middle_y));
+    process();
+
+    ASSERT_EQ(recorder_.types(), std::vector(2U, EventType::eMouseMoved));
+    EXPECT_DOUBLE_EQ(recorder_.events()[1].x - recorder_.events()[0].x, -8.0);
 }
 
 TEST_F(X11NativeWindowTest, RemovedWindowIsGoneFromTheServer) {
