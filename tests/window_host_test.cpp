@@ -9,10 +9,10 @@
  * ----------------------------------------------------------------------
  */
 
-/* The bridge is built on every platform and only reports to the window, so the host's input path is tested here
+/* The functions are built on every platform and only report to the window, so the host's input path is tested here
  * with the null backend. What needs a real ANativeWindow (the reference held on the surface) needs a device. */
 
-#include "vertexnova/xwin/android/android_bridge.h"
+#include "vertexnova/xwin/window_host.h"
 
 #include "common/null_backend.h"
 
@@ -25,14 +25,13 @@ namespace {
 
 using vne::events::EventType;
 using vne::events::KeyCode;
-namespace bridge = vne::xwin::android_bridge;
 using Types = std::vector<EventType>;
 
-class AndroidBridgeTest : public NullBackendTest {
+class WindowHostTest : public NullBackendTest {
    protected:
     void SetUp() override {
         ASSERT_NO_FATAL_FAILURE(NullBackendTest::SetUp());
-        window_ = manager_->openWindow("android", 100U, 50U);
+        window_ = manager_->openWindow("host", 100U, 50U);
         ASSERT_NE(window_, nullptr);
         recorder_.clear();
     }
@@ -40,10 +39,10 @@ class AndroidBridgeTest : public NullBackendTest {
     std::shared_ptr<Window> window_;
 };
 
-TEST_F(AndroidBridgeTest, TouchPhasesAreForwardedWithTheirFinger) {
-    bridge::injectTouch(*window_, 7U, 10.0, 20.0, TouchPhase::eDown);
-    bridge::injectTouch(*window_, 7U, 12.0, 22.0, TouchPhase::eMove);
-    bridge::injectTouch(*window_, 7U, 12.0, 22.0, TouchPhase::eUp);
+TEST_F(WindowHostTest, TouchPhasesAreForwardedWithTheirFinger) {
+    host::notifyTouch(*window_, 7U, 10.0, 20.0, TouchPhase::eDown);
+    host::notifyTouch(*window_, 7U, 12.0, 22.0, TouchPhase::eMove);
+    host::notifyTouch(*window_, 7U, 12.0, 22.0, TouchPhase::eUp);
 
     ASSERT_EQ(recorder_.types(), (Types{EventType::eTouchPress, EventType::eTouchMove, EventType::eTouchRelease}));
     EXPECT_EQ(recorder_.events()[0].touch_id, 7U);
@@ -51,40 +50,40 @@ TEST_F(AndroidBridgeTest, TouchPhasesAreForwardedWithTheirFinger) {
     EXPECT_DOUBLE_EQ(recorder_.events()[1].y, 22.0);
 }
 
-TEST_F(AndroidBridgeTest, SecondPressOfAHeldKeyIsARepeat) {
-    bridge::injectKey(*window_, KeyCode::eA, true);
-    bridge::injectKey(*window_, KeyCode::eA, true);
-    bridge::injectKey(*window_, KeyCode::eA, false);
+TEST_F(WindowHostTest, SecondPressOfAHeldKeyIsARepeat) {
+    host::notifyKey(*window_, KeyCode::eA, true);
+    host::notifyKey(*window_, KeyCode::eA, true);
+    host::notifyKey(*window_, KeyCode::eA, false);
 
     EXPECT_EQ(recorder_.types(), (Types{EventType::eKeyPressed, EventType::eKeyRepeat, EventType::eKeyReleased}));
 }
 
-TEST_F(AndroidBridgeTest, TextIsUtf8AndControlCharactersAreDropped) {
-    bridge::injectText(*window_, "caf\xC3\xA9");
-    bridge::injectText(*window_, "\n");
-    bridge::injectText(*window_, nullptr);
+TEST_F(WindowHostTest, TextIsUtf8AndControlCharactersAreDropped) {
+    host::notifyText(*window_, "caf\xC3\xA9");
+    host::notifyText(*window_, "\n");
+    host::notifyText(*window_, nullptr);
 
     ASSERT_EQ(recorder_.types(), Types{EventType::eTextInput});
     EXPECT_EQ(recorder_.events()[0].text, "caf\xC3\xA9");
 }
 
-TEST_F(AndroidBridgeTest, ResizeIsReportedOnceAndInPixels) {
-    bridge::injectResize(*window_, 1080U, 1920U);
-    bridge::injectResize(*window_, 1080U, 1920U);
+TEST_F(WindowHostTest, ResizeIsReportedOnceAndInPixels) {
+    host::notifyResize(*window_, 1080U, 1920U);
+    host::notifyResize(*window_, 1080U, 1920U);
 
     EXPECT_EQ(window_->getSize(), (WindowSize{1080U, 1920U}));
     EXPECT_EQ(window_->getFramebufferSize(), (WindowSize{1080U, 1920U}));
     EXPECT_EQ(recorder_.types(), Types{EventType::eWindowResize});
 }
 
-TEST_F(AndroidBridgeTest, DensitySafeAreaAndFocusAreForwardedWhenTheyChange) {
-    bridge::injectDpiScale(*window_, 2.625F);
-    bridge::injectDpiScale(*window_, 2.625F);
-    bridge::injectDpiScale(*window_, 0.0F);  // not a density
-    bridge::injectSafeArea(*window_, 24.0F, 0.0F, 48.0F, 0.0F);
-    bridge::injectSafeArea(*window_, 24.0F, 0.0F, 48.0F, 0.0F);
-    bridge::injectFocus(*window_, true);
-    bridge::injectFocus(*window_, true);
+TEST_F(WindowHostTest, DensitySafeAreaAndFocusAreForwardedWhenTheyChange) {
+    host::notifyDpiScale(*window_, 2.625F);
+    host::notifyDpiScale(*window_, 2.625F);
+    host::notifyDpiScale(*window_, 0.0F);  // not a density
+    host::notifySafeArea(*window_, 24.0F, 0.0F, 48.0F, 0.0F);
+    host::notifySafeArea(*window_, 24.0F, 0.0F, 48.0F, 0.0F);
+    host::notifyFocus(*window_, true);
+    host::notifyFocus(*window_, true);
 
     ASSERT_EQ(recorder_.types(),
               (Types{EventType::eWindowDpiChanged, EventType::eWindowSafeAreaChanged, EventType::eWindowFocus}));
@@ -94,11 +93,11 @@ TEST_F(AndroidBridgeTest, DensitySafeAreaAndFocusAreForwardedWhenTheyChange) {
     EXPECT_TRUE(window_->isFocused());
 }
 
-TEST_F(AndroidBridgeTest, LosingFocusReleasesAKeyThatIsStillDown) {
-    bridge::injectFocus(*window_, true);
-    bridge::injectKey(*window_, KeyCode::eA, true);
+TEST_F(WindowHostTest, LosingFocusReleasesAKeyThatIsStillDown) {
+    host::notifyFocus(*window_, true);
+    host::notifyKey(*window_, KeyCode::eA, true);
 
-    bridge::injectFocus(*window_, false);
+    host::notifyFocus(*window_, false);
 
     EXPECT_EQ(
         recorder_.types(),
@@ -106,34 +105,41 @@ TEST_F(AndroidBridgeTest, LosingFocusReleasesAKeyThatIsStillDown) {
 }
 
 // The host keeps forwarding callbacks until the activity says the surface is gone, which can be after the window.
-TEST_F(AndroidBridgeTest, CallbacksAfterTheWindowIsRemovedAreIgnored) {
+TEST_F(WindowHostTest, CallbacksAfterTheWindowIsRemovedAreIgnored) {
     manager_->removeWindow(window_);
     manager_->processEvents();
     recorder_.clear();
 
-    bridge::injectTouch(*window_, 1U, 1.0, 2.0, TouchPhase::eDown);
-    bridge::injectKey(*window_, KeyCode::eA, true);
-    bridge::injectText(*window_, "x");
-    bridge::injectResize(*window_, 10U, 10U);
-    bridge::injectFocus(*window_, true);
-    bridge::injectDpiScale(*window_, 3.0F);
-    bridge::injectSafeArea(*window_, 1.0F, 1.0F, 1.0F, 1.0F);
+    host::notifyTouch(*window_, 1U, 1.0, 2.0, TouchPhase::eDown);
+    host::notifyKey(*window_, KeyCode::eA, true);
+    host::notifyText(*window_, "x");
+    host::notifyResize(*window_, 10U, 10U);
+    host::notifyFocus(*window_, true);
+    host::notifyDpiScale(*window_, 3.0F);
+    host::notifySafeArea(*window_, 1.0F, 1.0F, 1.0F, 1.0F);
 
     EXPECT_TRUE(recorder_.events().empty());
     EXPECT_NE(window_->getSize(), (WindowSize{10U, 10U}));
 }
 
-TEST_F(AndroidBridgeTest, CallbacksAfterTheManagerIsGoneAreIgnored) {
+TEST_F(WindowHostTest, CallbacksAfterTheManagerIsGoneAreIgnored) {
     manager_.reset();
     recorder_.clear();
 
-    bridge::injectTouch(*window_, 1U, 1.0, 2.0, TouchPhase::eDown);
-    bridge::injectResize(*window_, 10U, 10U);
-    bridge::injectFocus(*window_, true);
+    host::notifyTouch(*window_, 1U, 1.0, 2.0, TouchPhase::eDown);
+    host::notifyResize(*window_, 10U, 10U);
+    host::notifyFocus(*window_, true);
 
     EXPECT_TRUE(recorder_.events().empty());
     EXPECT_FALSE(window_->isOpen());
 }
+
+#if !defined(__EMSCRIPTEN__)
+TEST(WindowHostCanvasTest, TheCanvasIsNeverTransferredOffTheWeb) {
+    host::markCanvasControlTransferred();
+    EXPECT_FALSE(host::canvasControlTransferred());
+}
+#endif
 
 }  // namespace
 }  // namespace vne::xwin::test

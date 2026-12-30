@@ -14,9 +14,8 @@
 #include "platform/linux/x11/x11_platform.h"
 #include "platform/linux/x11/x11_text.h"
 
+#include "common/input_mapping_utils.h"
 #include "common/window_controller.h"
-
-#include <vertexnova/xwin/input_mapping.h>
 
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>

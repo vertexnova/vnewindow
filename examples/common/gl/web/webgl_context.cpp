@@ -15,7 +15,7 @@
 #include "common/gl/gl_info.h"
 
 #include "vertexnova/xwin/native_window_handle.h"
-#include "vertexnova/xwin/web_canvas_transfer.h"
+#include "vertexnova/xwin/window_host.h"
 #include "vertexnova/xwin/xwin_types.h"
 
 #include <utility>
@@ -90,7 +90,7 @@ bool WebGlContext::makeCurrent() {
     if (!bind()) {
         return false;
     }
-    if (canvasControlTransferred()) {
+    if (host::canvasControlTransferred()) {
         // The window can no longer size a canvas that a worker owns; only that worker can.
         const WindowSize size = window_->getFramebufferSize();
         if (size != canvas_size_ && size.width > 0U && size.height > 0U) {

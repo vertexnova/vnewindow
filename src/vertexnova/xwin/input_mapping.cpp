@@ -11,6 +11,8 @@
 
 #include "vertexnova/xwin/input_mapping.h"
 
+#include "common/input_mapping_utils.h"
+
 #if VNE_XWIN_HAS_WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

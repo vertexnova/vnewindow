@@ -129,9 +129,9 @@ nothing.
 | Platform | Notes |
 |----------|-------|
 | Linux | Wayland is opt-in (`VNE_XWIN_ENABLE_WAYLAND`). A Wayland renderer must limit its vsync wait, which blocks while the window is hidden |
-| Web | Built with `-pthread`, so the server must send the cross-origin isolation headers (COOP and COEP). Several windows need a page shell (`window.VneShell`). An application that moves its canvas to a worker calls `markCanvasControlTransferred()` first |
+| Web | Built with `-pthread`, so the server must send the cross-origin isolation headers (COOP and COEP). Several windows need a page shell (`window.VneShell`). An application that moves its canvas to a worker calls `host::markCanvasControlTransferred()` (`window_host.h`) first |
 | iOS, visionOS | One window. `platform_data` takes an optional `UIWindowScene*`. Mouse and trackpad need `UIApplicationSupportsIndirectInputEvents` in `Info.plist` |
-| Android | The host activity owns the event loop. `platform_data` takes the `ANativeWindow*`, and the host forwards its callbacks through `android/android_bridge.h` and `WindowManager::notifyApplicationLifecycle()` |
+| Android | The host activity owns the event loop. `platform_data` takes the `ANativeWindow*`, and the host forwards its callbacks through the `host::notify...()` functions of `window_host.h` and `WindowManager::notifyApplicationLifecycle()` |
 
 ## Build configuration
 
@@ -151,7 +151,9 @@ options are listed in [README.md](../../../README.md#cmake-options).
 | `getBestWindowAPIForPlatform()`, `getSupportedWindowAPIs()`, `isWindowAPISupported()` | `getDefaultWindowAPI()`, `getAvailableWindowAPIs()` |
 | `setMonitor()`, `getMonitorCount()`, `getMonitorInfo()` | `setWindowMode(mode, monitor)`, `getMonitors()` |
 | `window->setClipboardText()` | `manager->setClipboardText()` |
-| `AndroidWindow::inject...()` | `android_bridge::inject...()` |
+| `AndroidWindow::inject...()` | `host::notify...()` in `window_host.h` |
+| `wasm_canvas_transfer.h` | `window_host.h`; the functions are in `vne::xwin::host` |
+| `packWin32NativeKey()` and the other packing helpers | Internal. The layouts are listed at `WindowInputMapping` |
 
 ## Related documentation
 

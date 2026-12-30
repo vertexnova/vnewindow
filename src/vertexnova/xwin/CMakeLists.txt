@@ -25,25 +25,23 @@ set(XWIN_SOURCES
     time_step.cpp
     event_emitter.cpp
     input_mapping.cpp
-    web_canvas_transfer.cpp
+    window_host.cpp
     common/window_controller.cpp
     common/window_registry.cpp
-    platform/android/android_bridge.cpp  # built everywhere: it only reports to WindowController
     platform/null/null_window.cpp
     platform/null/null_platform.cpp
 )
 
 set(XWIN_PUBLIC_HEADERS
-    ${VNE_INCLUDE_DIR}/vertexnova/xwin/android/android_bridge.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/input_mapping.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/monitor_info.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/native_window_handle.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/time_step.h
-    ${VNE_INCLUDE_DIR}/vertexnova/xwin/web_canvas_transfer.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_capabilities.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_descriptor.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_factory.h
+    ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_host.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/window_manager.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/xwin_export.h
     ${VNE_INCLUDE_DIR}/vertexnova/xwin/xwin_types.h
@@ -53,6 +51,7 @@ set(XWIN_PUBLIC_HEADERS
 # Private headers are listed even when the matching backend is off so IDEs show the full layout.
 set(XWIN_PRIVATE_HEADERS
     event_emitter.h
+    common/input_mapping_utils.h
     common/last_error.h
     common/window_registry.h
     common/native_platform.h

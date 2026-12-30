@@ -16,7 +16,7 @@
 
 #include "common/window_controller.h"
 
-#include "vertexnova/xwin/web_canvas_transfer.h"
+#include "vertexnova/xwin/window_host.h"
 
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
@@ -247,7 +247,7 @@ void WebNativeWindow::applySize(uint32_t width, uint32_t height) {
     const auto pixels_high = static_cast<uint32_t>(std::lround(height * ratio));
 
     // Once a worker owns the canvas, writing its size here throws.
-    if (!vne::xwin::canvasControlTransferred()) {
+    if (!vne::xwin::host::canvasControlTransferred()) {
         if (!is_in_shell_ && !is_fullscreen_) {
             emscripten_set_element_css_size(selector_.c_str(), width, height);
         }
@@ -387,7 +387,7 @@ void WebNativeWindow::setSize(uint32_t width, uint32_t height) {
     if (is_fullscreen_) {
         return;
     }
-    if (is_in_shell_ && !vne::xwin::canvasControlTransferred()) {
+    if (is_in_shell_ && !vne::xwin::host::canvasControlTransferred()) {
         vne_xwin_shell_set_size(shell_id_, static_cast<int>(width), static_cast<int>(height));
         // A shell may keep its own layout; report what the panel really became.
         shellContentSize(shell_id_, width, height);

@@ -59,30 +59,6 @@ struct ButtonCase {
 }
 
 // ---------------------------------------------------------------------------
-// Tokens
-// ---------------------------------------------------------------------------
-
-TEST(InputMappingTest, Win32KeyTokenRoundTrips) {
-    constexpr std::uintptr_t kVk = 0x27;                              // VK_RIGHT
-    constexpr std::uintptr_t kLParam = (0x4DU << 16U) | (1U << 24U);  // scan code + extended flag
-    std::uintptr_t vk = 0;
-    std::uintptr_t l_param = 0;
-    unpackWin32NativeKey(packWin32NativeKey(kVk, kLParam), &vk, &l_param);
-    EXPECT_EQ(vk, kVk);
-    EXPECT_EQ(l_param, kLParam);
-}
-
-TEST(InputMappingTest, Win32MouseTokenKeepsMessageAndWParamApart) {
-    constexpr unsigned int kXButtonDown = 0x020B;
-    constexpr std::uintptr_t kWParam = 0x00020040U;
-    unsigned int msg = 0;
-    std::uintptr_t w_param = 0;
-    unpackWin32Mouse(packWin32Mouse(kXButtonDown, kWParam), &msg, &w_param);
-    EXPECT_EQ(msg, kXButtonDown);
-    EXPECT_EQ(w_param, kWParam);
-}
-
-// ---------------------------------------------------------------------------
 // Application hooks
 // ---------------------------------------------------------------------------
 
@@ -249,12 +225,18 @@ TEST(InputMappingTest, UnknownFromAHookFallsBackToTheBuiltInTable) {
 
 #if defined(_WIN32)
 
+// The values are built from the layout documented at WindowInputMapping, as an application would read them.
+
+constexpr uint64_t win32Button(uint32_t message, uint32_t w_param) {
+    return (static_cast<uint64_t>(w_param) << 32U) | message;
+}
+
 TEST(InputMappingTest, Win32KeyTable) {
     if (!isBuilt(WindowAPI::eWin32Window)) {
         GTEST_SKIP() << "built without the Win32 backend";
     }
-    constexpr uint64_t kExtended = 1ULL << kWin32ExtShift;
-    constexpr uint64_t kRightShiftScan = 0x36ULL << kWin32ScanShift;
+    constexpr uint64_t kExtended = 1ULL << 24U;
+    constexpr uint64_t kRightShiftScan = 0x36ULL << 16U;
     expectKeys(WindowAPI::eWin32Window,
                {{'A', KeyCode::eA},
                 {'Z', KeyCode::eZ},
@@ -283,13 +265,13 @@ TEST(InputMappingTest, Win32ButtonTable) {
         GTEST_SKIP() << "built without the Win32 backend";
     }
     expectButtons(WindowAPI::eWin32Window,
-                  {{packWin32Mouse(0x0201, 0), MouseButton::eLeft},
-                   {packWin32Mouse(0x0204, 0), MouseButton::eRight},
-                   {packWin32Mouse(0x0207, 0), MouseButton::eMiddle},
-                   {packWin32Mouse(0x020B, 0x00010000), MouseButton::eButton3},
-                   {packWin32Mouse(0x020C, 0x00020000), MouseButton::eButton4},
-                   {packWin32Mouse(0x020B, 0x00040000), MouseButton::eUnknown},  // no such X button
-                   {packWin32Mouse(0x0200, 0), MouseButton::eUnknown}});         // WM_MOUSEMOVE
+                  {{win32Button(0x0201, 0), MouseButton::eLeft},
+                   {win32Button(0x0204, 0), MouseButton::eRight},
+                   {win32Button(0x0207, 0), MouseButton::eMiddle},
+                   {win32Button(0x020B, 0x00010000), MouseButton::eButton3},
+                   {win32Button(0x020C, 0x00020000), MouseButton::eButton4},
+                   {win32Button(0x020B, 0x00040000), MouseButton::eUnknown},  // no such X button
+                   {win32Button(0x0200, 0), MouseButton::eUnknown}});         // WM_MOUSEMOVE
 }
 
 #endif

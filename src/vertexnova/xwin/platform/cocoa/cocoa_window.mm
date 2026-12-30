@@ -11,9 +11,8 @@
 
 #include "cocoa_window.h"
 
+#include "common/input_mapping_utils.h"
 #include "common/window_controller.h"
-
-#include "vertexnova/xwin/input_mapping.h"
 
 #import <Cocoa/Cocoa.h>
 
