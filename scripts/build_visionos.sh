@@ -1,9 +1,9 @@
 #!/bin/bash
 
 #==============================================================================
-# VneWindow visionOS Build Script
+# VneCrossWindow visionOS Build Script
 #==============================================================================
-# This script builds vnewindow + examples for visionOS (device or simulator)
+# This script builds vnexwin + examples for visionOS (device or simulator)
 # using Xcode + CMake generator.
 #
 # Prerequisites:
@@ -299,7 +299,7 @@ run_xcode_build() {
     cd - > /dev/null
 }
 
-echo "=== VneWindow visionOS Build Script ==="
+echo "=== VneCrossWindow visionOS Build Script ==="
 echo "Build Type: $BUILD_TYPE"
 echo "Lib Type: $LIB_TYPE"
 echo "Target: $TARGET"

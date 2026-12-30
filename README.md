@@ -7,11 +7,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vertexnova/vnewindow/actions/workflows/ci.yml">
-    <img src="https://github.com/vertexnova/vnewindow/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"/>
+  <a href="https://github.com/vertexnova/vnexwin/actions/workflows/ci.yml">
+    <img src="https://github.com/vertexnova/vnexwin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"/>
   </a>
-  <a href="https://codecov.io/gh/vertexnova/vnewindow">
-    <img src="https://codecov.io/gh/vertexnova/vnewindow/branch/main/graph/badge.svg" alt="Coverage"/>
+  <a href="https://codecov.io/gh/vertexnova/vnexwin">
+    <img src="https://codecov.io/gh/vertexnova/vnexwin/branch/main/graph/badge.svg" alt="Coverage"/>
   </a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-blue.svg" alt="C++ Standard"/>
   <img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="License"/>
@@ -23,7 +23,7 @@
 
 ## About
 
-**VneCrossWindow** (repository `vnewindow`, namespace and CMake target `vne::xwin`) is a C++20 windowing library that
+**VneCrossWindow** (repository `vnexwin`, namespace and CMake target `vne::xwin`) is a C++20 windowing library that
 creates native windows and handles their events. One API covers Win32, Cocoa, X11, Wayland, UIKit, Android and the web,
 plus a Null backend for headless tests.
 
@@ -50,15 +50,15 @@ Which backend supports what is listed in [Platforms and capabilities](docs/verte
 ### Option 1: Git submodule (recommended)
 
 ```bash
-git submodule add https://github.com/vertexnova/vnewindow.git deps/vnewindow
-git submodule update --init --recursive deps/vnewindow
+git submodule add https://github.com/vertexnova/vnexwin.git deps/vnexwin
+git submodule update --init --recursive deps/vnexwin
 ```
 
 In your `CMakeLists.txt`:
 
 ```cmake
 set(VNE_XWIN_TESTS OFF CACHE BOOL "" FORCE)      # ON by default, also in a subproject
-add_subdirectory(deps/vnewindow)
+add_subdirectory(deps/vnexwin)
 target_link_libraries(your_target PRIVATE vne::xwin)
 ```
 
@@ -71,12 +71,12 @@ The vneevents submodule is a private repository. Cloning recursively, with eithe
 ```cmake
 include(FetchContent)
 FetchContent_Declare(
-    vnewindow
-    GIT_REPOSITORY https://github.com/vertexnova/vnewindow.git
+    vnexwin
+    GIT_REPOSITORY https://github.com/vertexnova/vnexwin.git
     GIT_TAG main
 )
 set(VNE_XWIN_TESTS OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(vnewindow)
+FetchContent_MakeAvailable(vnexwin)
 target_link_libraries(your_target PRIVATE vne::xwin)
 ```
 
@@ -99,8 +99,8 @@ Use the same compiler and build type as the installed library.
 ## Building
 
 ```bash
-git clone --recursive https://github.com/vertexnova/vnewindow.git
-cd vnewindow
+git clone --recursive https://github.com/vertexnova/vnexwin.git
+cd vnexwin
 cmake -B build/shared -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/shared
 ```
@@ -156,9 +156,9 @@ The CMake code is split into modules, described in [cmake/README.md](cmake/READM
 vneevents and vnelogging are always built with the same library type as `vne::xwin`. In a shared build the event queue
 and `Input` therefore exist once per process.
 
-## Using vnewindow from vnerhi and other VertexNova libraries
+## Using vnexwin from vnerhi and other VertexNova libraries
 
-A library that embeds vnewindow sets `VNE_XWIN_LIB_TYPE` to its own library type and turns `VNE_XWIN_DEV`,
+A library that embeds vnexwin sets `VNE_XWIN_LIB_TYPE` to its own library type and turns `VNE_XWIN_DEV`,
 `VNE_XWIN_CI`, `VNE_XWIN_TESTS` and `VNE_XWIN_EXAMPLES` OFF, as vnerhi does. The API changed after 1.13; the
 [migration table](docs/vertexnova/xwin/xwin.md#migrating-from-113-and-earlier) lists the main changes.
 

@@ -127,7 +127,7 @@ void WindowControls::onEvent(const vne::events::Event& event) {
             cycleCursor();
             break;
         case KeyCode::eT: {
-            const std::string title = "vnewindow title " + std::to_string(++title_count_);
+            const std::string title = "vnexwin title " + std::to_string(++title_count_);
             command("setTitle \"" + title + "\"", true);
             window_->setTitle(title);
             break;

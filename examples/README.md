@@ -1,4 +1,4 @@
-# VneWindow Examples
+# VneCrossWindow Examples
 
 Cross-platform example programs for `vne::xwin`. Each example is a single
 `example.cpp` file that works unchanged on every supported platform.

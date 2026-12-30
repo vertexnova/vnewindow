@@ -13,7 +13,7 @@
 /**
  * @file example.h
  *
- * The interface every vnewindow example implements.
+ * The interface every vnexwin example implements.
  *
  * Usage:
  *   1. Implement IExample. configure() is required; onInit(), onFrame(), onEvent() and onShutdown()
@@ -38,7 +38,7 @@ namespace vne::xwin::examples {
 
 /** @brief The main window and loop settings an example asks for before its window opens. */
 struct ExampleConfig {
-    std::string title{"VneWindow Example"};
+    std::string title{"VneCrossWindow Example"};
     std::uint32_t width{800U};
     std::uint32_t height{600U};
     bool enable_events{true};          ///< Push window events to vne::events::EventManager

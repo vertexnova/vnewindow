@@ -2,13 +2,13 @@
 name: vne-header-hygiene
 description: >
   Enforce include ordering, header self-containment, and forward-declaration
-  rules in vnewindow. Use this skill when adding or editing #include / #import
+  rules in vnexwin. Use this skill when adding or editing #include / #import
   directives or creating C++ / Objective-C++ headers.
 ---
 
 # Header Hygiene
 
-Rules for includes and headers in vnewindow. Full context is in the Header Files
+Rules for includes and headers in vnexwin. Full context is in the Header Files
 section of [CODING_GUIDELINES.md](../../CODING_GUIDELINES.md).
 
 ## 1. Include group order

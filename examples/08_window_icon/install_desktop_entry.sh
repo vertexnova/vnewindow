@@ -24,7 +24,7 @@ cp -- "$(dirname -- "${BASH_SOURCE[0]}")/vertexnova_icon.svg" "$icon"
 cat > "$entry" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=VneWindow Icon
+Name=VneCrossWindow Icon
 Exec="$binary"
 Icon=$icon
 StartupWMClass=$name

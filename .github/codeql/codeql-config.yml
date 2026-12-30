@@ -4,7 +4,7 @@
 # so CodeQL findings in e.g. googletest do not appear in code scanning.
 # ----------------------------------------------------------------------
 
-name: vnewindow CodeQL config
+name: vnexwin CodeQL config
 
 paths-ignore:
   - "deps/external/**"

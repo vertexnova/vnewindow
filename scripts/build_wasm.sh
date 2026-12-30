@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #==============================================================================
-# VneWindow WebAssembly / Emscripten Build Script
+# VneCrossWindow WebAssembly / Emscripten Build Script
 #==============================================================================
 # Copyright (c) 2026 Ajeet Singh Yadav. All rights reserved.
 # Licensed under the Apache License, Version 2.0 (the "License")
@@ -11,7 +11,7 @@
 #
 # Autodoc:   yes
 #
-# Builds vnewindow and its examples for WebAssembly using Emscripten.
+# Builds vnexwin and its examples for WebAssembly using Emscripten.
 # Emscripten must be installed and activated before calling this script:
 #
 #   source /path/to/emsdk/emsdk_env.sh
@@ -226,7 +226,7 @@ http.server.ThreadingHTTPServer(("", 8080), Handler).serve_forever()
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-echo "=== VneWindow WebAssembly Build Script ==="
+echo "=== VneCrossWindow WebAssembly Build Script ==="
 echo "Build type : $BUILD_TYPE"
 echo "Lib type   : $LIB_TYPE"
 echo "Action     : $ACTION"

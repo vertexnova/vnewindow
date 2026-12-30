@@ -1,7 +1,7 @@
 ---
 name: vne-xwin-platforms
 description: >
-  Conventions for vnewindow platform backends (Win32, Cocoa, X11, Wayland,
+  Conventions for vnexwin platform backends (Win32, Cocoa, X11, Wayland,
   UIKit, Android, web, null), native handles, and thread rules. Use this skill
   when editing src/vertexnova/xwin/platform/, public window APIs, or
   NativeWindowHandle.
@@ -9,7 +9,7 @@ description: >
 
 # vne::xwin Platform Backends
 
-vnewindow provides native window surfaces (`vne::xwin`) without GLFW. Rendering
+vnexwin provides native window surfaces (`vne::xwin`) without GLFW. Rendering
 is external: the library creates no GL, Metal or Vulkan context and presents
 nothing.
 

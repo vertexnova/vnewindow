@@ -2,11 +2,11 @@
 name: vne-coding-style
 description: >
   Enforce VertexNova C++ and Objective-C++ conventions (naming, formatting,
-  initialization, modern C++) for vnewindow. Use this skill when writing or
+  initialization, modern C++) for vnexwin. Use this skill when writing or
   modifying any code under src/, include/, examples/, or tests/.
 ---
 
-# VertexNova Coding Style (vnewindow)
+# VertexNova Coding Style (vnexwin)
 
 A compact checklist for `vne::xwin` code. The full rules with rationale live in
 [CODING_GUIDELINES.md](../../CODING_GUIDELINES.md); this skill is the quick
