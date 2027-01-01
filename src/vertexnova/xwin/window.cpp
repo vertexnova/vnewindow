@@ -61,6 +61,9 @@ float Window::getDpiScale() const noexcept {
 void Window::resize(uint32_t width, uint32_t height) {
     controller_->resize(width, height);
 }
+void Window::notifyFramePresented(uint32_t width, uint32_t height) noexcept {
+    controller_->notifyFramePresented({width, height});
+}
 void Window::setWindowLimits(const WindowLimits& limits) {
     controller_->setWindowLimits(limits);
 }

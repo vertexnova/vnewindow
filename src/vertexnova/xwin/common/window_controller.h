@@ -135,6 +135,20 @@ class WindowController final {
     /** @brief Runs WindowDescriptor::on_live_resize, from inside an OS resize loop. */
     void liveResizeTick();
 
+    /** @brief From Window::notifyFramePresented(); any thread. */
+    void notifyFramePresented(WindowSize framebuffer_size) noexcept {
+        presented_size_.store(pack(framebuffer_size), std::memory_order_release);
+        tracks_presents_.store(true, std::memory_order_release);
+    }
+    /**
+     * @brief Whether a frame of the current framebuffer size has been presented.
+     * @return true also when the renderer does not report presents.
+     */
+    [[nodiscard]] bool hasPresentedCurrentSize() const noexcept {
+        return !tracks_presents_.load(std::memory_order_acquire)
+               || presented_size_.load(std::memory_order_acquire) == framebuffer_size_.load(std::memory_order_acquire);
+    }
+
     // =============================================================================================
     // Reports from the backend: input
     // =============================================================================================
@@ -189,6 +203,8 @@ class WindowController final {
     std::atomic<bool> is_open_{false};
     std::atomic<uint64_t> size_{0U};
     std::atomic<uint64_t> framebuffer_size_{0U};
+    std::atomic<uint64_t> presented_size_{0U};
+    std::atomic<bool> tracks_presents_{false};
     std::atomic<float> scale_{1.0F};
     mutable std::mutex handle_mutex_;
     NativeWindowHandle handle_{};

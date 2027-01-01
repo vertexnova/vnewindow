@@ -92,6 +92,16 @@ class VNE_XWIN_API Window final {
     [[nodiscard]] float getDpiScale() const noexcept;
     /** @brief Sets the size of the drawable area, without title bar and borders. */
     void resize(uint32_t width, uint32_t height);
+    /**
+     * @brief The renderer presented a frame of @p width x @p height pixels. Safe from any thread.
+     *
+     * Once called, X11 normally answers a window manager resize (_NET_WM_SYNC_REQUEST) only after a
+     * frame of the new size was presented, so the compositor does not show the window grown but
+     * unpainted. If no such frame arrives within 30 event polls of a pending resize, X11 answers
+     * anyway so the window manager keeps synchronizing. Windows whose renderer never calls this
+     * keep answering on the next event poll.
+     */
+    void notifyFramePresented(uint32_t width, uint32_t height) noexcept;
     void setWindowLimits(const WindowLimits& limits);
     /** @brief Top-left corner of the window frame, title bar included, y down. */
     [[nodiscard]] WindowPosition getPosition() const noexcept;

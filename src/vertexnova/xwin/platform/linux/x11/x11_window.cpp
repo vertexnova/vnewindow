@@ -86,6 +86,7 @@ void X11NativeWindow::handleEvent(XEvent& event) {
                 sync_value_high_ = static_cast<int32_t>(event.xclient.data.l[3]);
                 is_sync_requested_ = true;
                 has_sync_size_ = false;
+                sync_ack_deferred_polls_ = 0;
             }
             break;
         case DestroyNotify:
@@ -675,6 +676,13 @@ void X11NativeWindow::acknowledgeResize() {
     if (!has_sync_size_ || sync_counter_ == 0) {
         return;
     }
+    // Hold the answer until the renderer presented the new size: the compositor shows the window at
+    // the new size as soon as it is answered. Bounded, since a window manager that waits too long
+    // stops synchronizing with this window altogether.
+    if (!controller_.hasPresentedCurrentSize() && ++sync_ack_deferred_polls_ < kMaxSyncAckDeferredPolls) {
+        return;
+    }
+    sync_ack_deferred_polls_ = 0;
     XSyncValue value;
     XSyncIntsToValue(&value, sync_value_low_, sync_value_high_);
     XSyncSetCounter(platform_.display(), sync_counter_, value);
