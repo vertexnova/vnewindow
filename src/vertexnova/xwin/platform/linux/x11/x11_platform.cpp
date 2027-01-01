@@ -245,7 +245,8 @@ void X11Platform::pumpEvents() {
     if (!display_) {
         return;
     }
-    // Tell the compositor once the last resize handed to the application has been drawn.
+    // Answer pending window manager resizes once a frame of the new size was drawn, or after a
+    // bounded number of polls without one.
     for (const auto& [id, window] : windows_) {
         window->acknowledgeResize();
     }
