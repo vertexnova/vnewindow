@@ -245,7 +245,7 @@ void X11Platform::pumpEvents() {
     if (!display_) {
         return;
     }
-    // The application has had a frame since the last resize was handed to it: tell the compositor.
+    // Tell the compositor once the last resize handed to the application has been drawn.
     for (const auto& [id, window] : windows_) {
         window->acknowledgeResize();
     }

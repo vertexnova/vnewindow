@@ -84,6 +84,9 @@ class X11NativeWindow final : public INativeWindow {
     int32_t sync_value_high_ = 0;
     bool is_sync_requested_ = false;
     bool has_sync_size_ = false;
+    /** Event polls the answer has waited for a frame of the new size; see acknowledgeResize(). */
+    static constexpr uint32_t kMaxSyncAckDeferredPolls = 30U;
+    uint32_t sync_ack_deferred_polls_ = 0;
     bool is_mapped_ = false;
     bool should_focus_on_show_ = true;
     bool has_position_ = false;
